@@ -12,7 +12,7 @@ from paddleocr import PaddleOCR, TextRecognition
 VALID_OPTIONS = {"A", "B", "C", "D"}
 HEADER_RATIO = 0.35
 HEADER_MAX_SIDE = 1600
-LOW_CONFIDENCE_THRESHOLD = 0.55
+LOW_CONFIDENCE_THRESHOLD = 0.60
 
 
 def resize_max_side(image, max_side):

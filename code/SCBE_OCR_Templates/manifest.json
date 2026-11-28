@@ -13,19 +13,22 @@
   "templates": [
     {
       "id": "original_sheet",
-      "script": "templates/original_sheet.py",
+      "label": "MCQ Table — Single Page (v1)",
+      "script": "templates/quiz_mcq_table_single_page_v1.py",
       "pages": 1,
       "source_baseline": "scbe_extraction_pipeline.py"
     },
     {
       "id": "template2_set_a",
-      "script": "templates/set_a_two_page.py",
+      "label": "MCQ Answer Boxes — Two Pages, Set A (v1)",
+      "script": "templates/quiz_mcq_boxes_two_page_set_a_v1.py",
       "pages": 2,
       "source_baseline": "template2_set_a_extraction_v1.py"
     },
     {
       "id": "template2_set_b",
-      "script": "templates/set_b_two_page.py",
+      "label": "MCQ Answer Boxes — Two Pages, Set B (v1)",
+      "script": "templates/quiz_mcq_boxes_two_page_set_b_v1.py",
       "pages": 2,
       "source_baseline": "template2_set_b_extraction_v2.py"
     }

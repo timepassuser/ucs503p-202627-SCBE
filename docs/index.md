@@ -36,6 +36,7 @@ OCR is not authoritative: faculty must review uncertain and potentially incorrec
 
 - [Getting started and workflow](getting-started.md)
 - [Architecture and storage](architecture.md)
+- [Evaluation using university quiz sheets](evaluation.md)
 - [Project selection criteria](criteria-for-project-selection.md) (course guidance retained for context)
 
 ## Team Members

@@ -575,7 +575,7 @@ app.get("/api/exams", (_req, res) => {
 app.get("/api/ocr-templates", (_req, res) => {
   try {
     const manifest = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8"));
-    res.json(manifest.templates.map(({ id, pages }) => ({ id, pages })));
+    res.json(manifest.templates.map(({ id, label, pages }) => ({ id, label: label || id, pages })));
   } catch (error) { handleDbError(res, error); }
 });
 

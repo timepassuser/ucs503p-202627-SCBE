@@ -60,7 +60,7 @@ OCR_TEMPLATES = load_ocr_templates()
 def quiz_metadata(image_path: Path) -> dict[str, Any]:
     from paddleocr import PaddleOCR
 
-    spec = importlib.util.spec_from_file_location("scbe_ocr_header", OCR_TEMPLATE_DIR / "set_a_two_page.py")
+    spec = importlib.util.spec_from_file_location("scbe_ocr_header", OCR_TEMPLATE_DIR / "quiz_mcq_boxes_two_page_set_a_v1.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     image = cv2.imread(str(image_path))
@@ -141,7 +141,7 @@ def extract_quiz():
             for question in questions:
                 raw = str(question.get("raw_ocr_text") or "").strip()
                 confidence = question.get("confidence")
-                question["review_required"] = bool(question.get("review_required") or not isinstance(confidence, (int, float)) or confidence < 0.55 or raw.upper() not in {"A", "B", "C", "D"})
+                question["review_required"] = bool(question.get("review_required") or not isinstance(confidence, (int, float)) or confidence < 0.60 or raw.upper() not in {"A", "B", "C", "D"})
                 crop = question.get("answer_box_image") or str(output / "responses" / f"Q{question['question_number']:02d}.png")
                 crop_path = Path(crop).resolve()
                 if crop_path.is_relative_to(output.resolve()) and crop_path.is_file():

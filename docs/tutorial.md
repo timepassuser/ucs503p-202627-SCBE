@@ -12,7 +12,7 @@ Register a faculty account and a student account. For automatic assignment, the 
 
 As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, and configure its printed OCR set code and template. Save the examination format.
 
-The supplied `original_sheet` layout takes one image. `template2_set_a` and `template2_set_b` each take a front and a back image in that order. A bundled course-wide fallback also exists for UCS856, 2025–26, ODD; because it does not identify a specific examination, a sheet using it may need an examination assigned separately.
+The supplied **MCQ Table — Single Page (v1)** layout takes one image. **MCQ Answer Boxes — Two Pages, Set A (v1)** and **Set B (v1)** each take a front and a back image in that order. Their existing internal IDs remain `original_sheet`, `template2_set_a`, and `template2_set_b` for compatibility. A bundled course-wide fallback also exists for UCS856, 2025–26, ODD; because it does not identify a specific examination, a sheet using it may need an examination assigned separately.
 
 ## 3. Upload and process
 
@@ -22,7 +22,7 @@ For one-page layouts, select one or more images to process as separate booklets.
 
 ## 4. Review and assign
 
-If an answer is invalid, below 0.55 confidence, or flagged by a template, the review page shows the answer crop and asks faculty to select A, B, C, or D. Review all flagged answers; a confident prediction can still be wrong, so inspect the other answers too. If no student was matched confidently, select the correct student on the same page. The sheet viewer is available for inspection.
+If an answer is invalid, below 0.60 confidence, or flagged by a template, the review page shows the answer crop and asks faculty to select A, B, C, or D. Review all flagged answers; a confident prediction can still be wrong, so inspect the other answers too. If no student was matched confidently, select the correct student on the same page. The sheet viewer is available for inspection.
 
 ## 5. Evaluate and publish
 

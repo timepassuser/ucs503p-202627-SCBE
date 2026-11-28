@@ -18,7 +18,7 @@ The React frontend calls the Node API. Node stores records in SQLite and forward
 
 The template registry is `code/SCBE_OCR_Templates/manifest.json`. Template IDs identify layouts, while examination format files map printed set codes to those IDs. Node filters mappings using session, semester, and optional quiz number; CV reads the course and set from the image. Course-wide fallbacks are also defined in the manifest.
 
-The original layout expects one image; the Set A and Set B layouts each expect two. Recognition uses separate models for header text and handwritten options. Answers below 0.55 confidence, invalid options, and template-specific warnings are flagged for human review. A confident prediction can still be wrong, so faculty can inspect answers on the sheets page. Existing extracted results retain the flags created when they were processed.
+The original layout expects one image; the Set A and Set B layouts each expect two. Recognition uses separate models for header text and handwritten options. Answers below 0.60 confidence, invalid options, and template-specific warnings are flagged for human review. A confident prediction can still be wrong, so faculty can inspect answers on the sheets page. Existing extracted results retain the flags created when they were processed.
 
 ## Security and limitations
 

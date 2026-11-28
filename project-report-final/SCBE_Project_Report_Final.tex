@@ -1,0 +1,261 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{titling}
+\usepackage{graphicx}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{ragged2e}
+\emergencystretch=2em
+
+\makeatletter \newcommand{\BvrSetLabInstructor}[1]{%
+  \gdef\Bvr@LabInstructor{#1}}
+\newcommand{\Bvr@LabInstructor}{Dr. Raghav %
+  B. Venkataramaiyer}
+\newcommand{\BvrLabInstructorValue}{\Bvr@LabInstructor}
+\makeatother
+\pretitle{\begin{center}\bfseries\fontsize{18bp}{18bp}\selectfont}
+\makeatletter
+\newcommand{\BvrSubtitle}[1]{%
+  \posttitle{%
+    \par\end{center}
+    \begin{center}\large#1\end{center}
+    \vskip 0.5em}%
+}
+\makeatother
+
+\newcommand{\BvrHint}[1]{%
+  {\normalfont\normalsize\itshape\hfill #1}}
+
+\newcommand{\rollno}[1]
+{Roll No: \texttt{#1}}
+\newcommand{\email}[1]
+{Email: \texttt{\href{mailto:#1}{#1}}}
+\newcommand{\specifyauthor}[3]
+{\texttt{#1}, CSED\thanks{\rollno{#2}, \email{#3}}}
+
+\title{SCBE (Semi Computer Based Evaluation)}
+\BvrSetLabInstructor{Dr. Raghav B. Venkataramaiyer}
+
+\BvrSubtitle{%
+  Project Report --- Final Stage, for UCS503P \\
+  Submitted to: \BvrLabInstructorValue \\ \bfseries
+  Thapar Institute of Engineering and Technology%
+}
+
+\renewcommand{\maketitlehookb}{%
+  \begin{center}
+    \large\textbf{Team Infinix}\par
+    \vspace{0.5em}
+  \end{center}
+}
+
+\setlength{\skip\footins}{4em}
+
+\author{
+  \specifyauthor{Gurneet Singh Ahuja}{1024170014}{gahuja\_be24@thapar.edu}
+  \and
+  \specifyauthor{Alla Harshith}{1024170007}{aharshith\_be24@thapar.edu}
+  \and
+  \specifyauthor{Arpit Goyal}{1024170021}{agoyal6\_be24@thapar.edu}
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\vspace{1em}
+
+\section{Introduction}
+Students may need to return to campus to inspect evaluated physical answer
+sheets or raise concerns about marks. Physical handling and the absence of a
+convenient digital record can make inspection and follow-up difficult for
+students and faculty. The original proposal therefore emphasized accessible
+answer-sheet review, preservation of the original evaluation, and a structured
+record of concerns and responses.
+
+SCBE implements a prototype workflow in which faculty capture and organize
+answer sheets, review the digital output, and publish an evaluated PDF.
+Students can view published sheets and submit a complaint with an annotated
+copy. The system assists faculty; it does not replace their judgment or claim
+to evaluate arbitrary handwritten answers automatically.
+
+\section{Objectives and Scope}
+The project has the following objectives:
+\begin{itemize}[leftmargin=0.7cm]
+  \item Convert captured booklet videos or supported quiz images into
+  viewable PDFs, retaining an original copy.
+  \item Organize courses, examinations, sets, question formats, and sheet
+  associations; allow faculty to correct uncertain associations.
+  \item Extract proposed A/B/C/D quiz answers using layout-specific OCR and
+  present uncertain results for human review.
+  \item Support faculty annotations, question-wise marks, publication, and
+  student complaint submission and response.
+  \item Evaluate the quiz workflow using actual quiz sheets received from the
+  university, while documenting privacy constraints and measurement limits.
+\end{itemize}
+The current system is a prototype. Its supported quiz templates are specific
+to their layouts, and no universal page segmentation or free-form answer
+grading is claimed. Production-grade authentication, authorization, and
+confidential handling require additional work.
+
+\section{System Architecture}
+The system has three cooperating components. The React frontend provides
+faculty and student interfaces and an EmbedPDF-based PDF viewer. The Node.js
+and Express backend receives requests, stores application records in SQLite,
+and forwards image-processing work to the Python service. The Python service
+uses OpenCV, Pillow, PyPDF2, and PaddleOCR for document processing.
+
+\begin{table}[ht]
+\centering
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\textbf{Component} & \textbf{Responsibility} \\
+\midrule
+React frontend & Upload, mapping, review, PDF annotation, publication, and complaint interfaces. \\
+Node.js backend & API orchestration, users, courses, examinations, sheet records, and persistence. \\
+Python CV service & Video frame selection, PDF assembly, and template-specific quiz OCR. \\
+SQLite and files & Application records, examination formats, uploads, original PDFs, and annotated copies. \\
+\bottomrule
+\end{tabularx}
+\caption{Prototype components and responsibilities}
+\end{table}
+
+Application records and generated files are kept under the local
+\texttt{code/data} directory. Examination-specific sets and formats are stored
+as JSON. Original PDFs and annotated PDFs are kept in separate directories;
+a faculty evaluation updates the sheet's current PDF reference, while a
+student complaint has its own annotated copy.
+
+\section{Document Capture and Quiz Processing}
+\subsection{Video and PDF generation}
+For longer booklets, the CV service samples frames from a video and uses
+frame-to-frame differences to identify page-flip and stable periods. Within
+a stable period, Laplacian variance provides a focus-sharpness score; the
+sharpest candidate is selected for the page. Selected frames are assembled
+into a PDF without automatic page cropping. The service can also assemble
+ordered images into PDFs and add, replace, or delete PDF pages.
+
+\subsection{Quiz templates and OCR}
+The quiz pipeline uses three registered layouts: a single-page response table
+and two two-page answer-box layouts with different page-break rules. Each
+layout retains its own segmentation procedure. The front-page header is read
+for the course code, set code, and roll number. A template is selected using
+the detected information together with the session, semester, and, when
+needed, quiz number supplied by faculty. A missing or ambiguous mapping stops
+automatic processing and permits faculty to configure a mapping or select a
+template for retry.
+
+Answer regions are segmented before recognition. The two-page layouts use
+original and preprocessed views of each answer crop and retain information
+about disagreement. Raw output other than A/B/C/D, confidence below 0.60,
+and template-specific warnings require review. Faculty see the relevant crop
+and choose the intended option. These checks do not guarantee that every
+unflagged prediction is correct. Student auto-assignment additionally depends
+on a detected course, a sufficiently confident roll number, and a matching
+student account; unmatched sheets can be assigned manually.
+
+\subsection{Faculty and student workflows}
+Faculty can maintain course tags, examination metadata, sets, and question
+formats. They can inspect assigned or unassigned PDFs, add annotations and
+question-wise marks, save an evaluation, and publish a sheet. Students can
+view published sheets and submit a complaint with a title, description, and
+annotated PDF. Faculty can inspect the complaint, change its status, and
+provide a response. OCR answers can be reviewed and exported as JSONL.
+
+\section{Updated Evaluation Criterion}
+\label{sec:evaluation}
+The updated primary criterion evaluates quiz processing using \textbf{actual
+quiz answer sheets received from the university} for testing and evaluation.
+These sheets provide a realistic basis for checking supported layouts,
+handwritten options, and identifier extraction. The previous proposal's
+comparison of physical and digital access time remains a secondary usability
+measure rather than the sole primary criterion.
+
+For each eligible sheet, a manually verified reference should identify the
+layout, roll number, and expected option for every applicable question.
+Report the number of sheets, questions, excluded cases, and uncertain
+ground-truth labels. Missing or invalid predictions must not be silently
+treated as correct or as intentional blank answers. Useful measures include:
+\begin{align*}
+\text{Answer accuracy} &=
+\frac{\text{correct predicted answers}}{\text{eligible reference answers}},\\
+\text{Answer coverage} &=
+\frac{\text{eligible answers with a valid prediction}}{\text{eligible reference answers}},\\
+\text{Review rate} &=
+\frac{\text{eligible answers flagged for review}}{\text{eligible reference answers}}.
+\end{align*}
+Report unflagged incorrect predictions separately, because a high confidence
+score is not proof of correctness. For identification, measure correct
+automatic matches against eligible sheets and report incorrect matches,
+unmatched sheets, and faculty corrections. Record failed segmentation,
+processing time, and manual-review effort. Results should be separated by
+layout and capture conditions. If enough data is available, reserve sheets
+not used for template tuning for a separate evaluation.
+
+The received sheets can contain student identifiers and answers. Their use
+requires appropriate authorization and restricted handling; identifiable
+images and ground-truth records should not be published with the report.
+
+\section{Testing, Results and Limitations}
+\subsection{Evidence and interpretation}
+The team received actual quiz sheets from the university to test and evaluate
+the template-based workflow. The implementation supports PDF generation,
+header recognition, template selection, answer extraction, and faculty
+correction. These implemented capabilities demonstrate the integrated
+workflow, but they do not by themselves establish accuracy across the full
+range of university sheets, capture conditions, or handwriting styles.
+
+No verified aggregate sample count, accuracy, coverage, review rate, or
+access-time reduction is available in this report. Consequently, numerical
+success rates and the proposal's access-time reduction target are not claimed
+as achieved. A reproducible ground-truth study using the measures in
+Section~\ref{sec:evaluation} is needed before drawing such conclusions.
+
+\subsection{Technical and operational limitations}
+\begin{itemize}[leftmargin=0.7cm]
+  \item Blur, lighting, oblique images, page curvature, and unusual handwriting
+  can affect segmentation and recognition. Two-page layouts require the front
+  and back of one booklet in order.
+  \item Template mappings are layout- and examination-dependent. A missing,
+  ambiguous, or incorrect mapping requires faculty intervention. OCR can make
+  high-confidence errors, and missed regions require separate inspection.
+  \item Passwords are stored as salted \texttt{scrypt} hashes, but the current
+  prototype lacks secure session authentication and comprehensive
+  authorization. It must not be treated as safe for public deployment with
+  real student data.
+  \item PDF viewing, annotation export, complaint handling, and deployment
+  require further end-to-end and browser testing. The current local-file and
+  SQLite design is not a demonstrated multi-instance scaling solution.
+\end{itemize}
+
+\section{Deployment and Maintenance}
+The repository includes an Amazon Linux EC2 setup script and a GitHub Actions
+deployment workflow. The setup installs the application dependencies, builds
+the frontend, and configures Node and CV services. The workflow can update
+affected components after a push when SSH access and repository secrets have
+been configured. The deployment scripts do not constitute a substitute for
+authentication, transport security, backups, or operational monitoring.
+Application data should be backed up and handled according to institutional
+requirements; local reset utilities are destructive and are only for test data.
+
+\section{Conclusion and Future Work}
+SCBE combines document capture, PDF evaluation, quiz OCR, and a structured
+review workflow. The use of actual university quiz sheets changes the primary
+evaluation from an access-time-only target to a measurable assessment of the
+quiz-processing pipeline on real material. Further work includes collecting
+and reporting verified measurements, improving difficult captures and
+recognition, evaluating complete student and faculty workflows, and adding
+secure authentication, authorization, transport, and storage before any
+deployment involving sensitive records.
+
+\section*{Project Resources}
+\begin{itemize}[leftmargin=0.7cm]
+  \item Repository: \url{https://github.com/timepassuser/ucs503p-202627-SCBE/}
+  \item Documentation: \url{https://timepassuser.github.io/ucs503p-202627-SCBE/}
+\end{itemize}
+\end{document}
