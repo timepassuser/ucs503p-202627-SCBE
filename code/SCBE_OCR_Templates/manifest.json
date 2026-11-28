@@ -1,0 +1,33 @@
+{
+  "package": "SCBE OCR extraction templates",
+  "recognition": {
+    "metadata": "PaddleOCR PP-OCRv6_small_det + PP-OCRv6_small_rec",
+    "answers": "PaddleOCR TextRecognition en_PP-OCRv5_mobile_rec",
+    "padding": false,
+    "easyocr": false
+  },
+  "default_mappings": [
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "XBCF19BE9", "template": "original_sheet" },
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "template": "original_sheet" }
+  ],
+  "templates": [
+    {
+      "id": "original_sheet",
+      "script": "templates/original_sheet.py",
+      "pages": 1,
+      "source_baseline": "scbe_extraction_pipeline.py"
+    },
+    {
+      "id": "template2_set_a",
+      "script": "templates/set_a_two_page.py",
+      "pages": 2,
+      "source_baseline": "template2_set_a_extraction_v1.py"
+    },
+    {
+      "id": "template2_set_b",
+      "script": "templates/set_b_two_page.py",
+      "pages": 2,
+      "source_baseline": "template2_set_b_extraction_v2.py"
+    }
+  ]
+}

@@ -1,10 +1,6 @@
-# SCBE Node Backend
+# SCBE Node backend
 
-This service sits between the React frontend and the Python CV backend.
-It stores application data in SQLite at `code/data/scbe.sqlite` and exposes the
-JSON and upload endpoints used by the portal.
-
-## Run
+The Node API connects the React portal, SQLite, local file storage, and the CV service. Use Node.js 24:
 
 ```bash
 cd code/backend
@@ -12,171 +8,56 @@ npm install
 npm run dev
 ```
 
-The backend listens on `http://localhost:4000`.
+The default address is `http://127.0.0.1:4000`. `HOST`, `PORT`, and `CV_BASE_URL` can override the host, port, and CV address (default `http://127.0.0.1:5000`). Restart Node after changing server code. The CV service must be running for media and OCR processing.
 
-## Storage
+## Storage and security
 
-- SQLite database: `code/data/scbe.sqlite`
-- Uploaded videos: `code/data/uploaded/videos`
-- Uploaded images: `code/data/uploaded/images`
-- Uploaded PDFs for temporary modify workflows: `code/data/uploaded/pdfs`
-- Generated PDFs: `code/data/generated/pdfs`
+SQLite is stored at `code/data/scbe.sqlite`; examination formats are JSON files in `code/data/examinations/`. Node stores uploaded media under `code/data/uploaded/`, generated originals under `code/data/generated/pdfs/originals/`, and annotated copies under `code/data/generated/pdfs/annotated/`. Corresponding `/files/uploaded/...` and `/files/generated/pdfs/originals/...` or `/files/generated/pdfs/annotated/...` URLs serve files.
 
-Static files are exposed at:
+Passwords use salted `scrypt` hashes. **This prototype does not yet have secure session authentication or comprehensive authorization.** User IDs in routes are not proof of identity, and static files are served directly. Do not expose this service publicly or use real student data without security hardening.
 
-- `/files/uploaded/videos/<file>`
-- `/files/uploaded/images/<file>`
-- `/files/uploaded/pdfs/<file>`
-- `/files/generated/pdfs/<file>`
+## Calling conventions
 
-## Auth
+JSON requests use `Content-Type: application/json`. File uploads use `multipart/form-data`. `:id` in faculty and student routes is the relevant user ID. Responses are JSON unless noted; errors generally use `{ "error": "..." }`. The API is intended for the development frontend and its exact implementation is in `server.js`.
 
-### `POST /api/auth/login`
+### Authentication and lookups
 
-Request body:
+- `POST /api/auth/register` — JSON `id`, `name`, `role` (`student` or `faculty`), `password`, optional `email`, `programme`, `classSection`, `semester`, and `designation`.
+- `POST /api/auth/login` — JSON `id`, `role`, `password`; returns a public user record.
+- `GET /api/health`, `/api/users`, `/api/courses`, `/api/exams`, `/api/ocr-templates` — service and catalog lookups.
+- `GET /api/sheets/:sheetId?userId=<id>` — sheet details; unpublished sheets require a faculty user ID.
 
-```json
-{ "id": "STUDENT-001", "role": "student", "password": "your-password" }
-```
+### Courses and examinations
 
-Returns the public user record on success.
+- `GET /api/faculty/:id/courses` — courses and the faculty member's tags.
+- `POST /api/faculty/:id/courses` — create a course; `POST` or `DELETE /api/faculty/:id/courses/:courseId/tag` adds or removes a tag.
+- `POST /api/faculty/:id/exams` — JSON `courseId`, `type`, `session`, `semester`, optional `id`, and positive `quizNumber` for a quiz.
+- `GET`, `PATCH`, or `DELETE /api/faculty/:id/exams/:examId` — inspect, edit, or delete an examination. A sheet-linked examination cannot be deleted.
+- `PUT /api/faculty/:id/exams/:examId/format` — save the format JSON, including `sets`, questions, subparts, and optional `ocrSetCode`/`ocrTemplate` mappings.
 
-### `POST /api/auth/register`
+### Faculty sheets and OCR
 
-Request body:
+- `GET /api/faculty/:id/sheets` and `/api/faculty/:id/unassigned-sheets` — list assigned and unassigned sheets.
+- `POST /api/faculty/:id/sheets/process-video` — multipart `video` and optional CV settings such as `output_name`; creates a draft sheet and returns `sheetId` and `pdfUrl`.
+- `POST /api/faculty/:id/sheets/process-images` — repeated multipart `images`, optional `output_name`; creates one draft PDF sheet from the supplied pages.
+- `POST /api/faculty/:id/sheets/:sheetId/quiz-extract` — multipart repeated `images` or `video`, `session`, `semester`, optional `quizNumber`, `template`, `expectedCourse`, and `expectedTemplate`. Returns `extracted` with OCR results or `template_required` with detected metadata and an explanation. This operates on an existing sheet.
+- `GET /api/faculty/:id/sheets/:sheetId/quiz` — saved extraction; `PUT` with JSON `{ "answers": { "1": "A" } }` saves reviews. All flagged answers must be supplied.
+- `GET /api/faculty/:id/sheets/:sheetId/quiz.jsonl` — download answers after all flagged answers have been reviewed.
+- `POST /api/faculty/:id/sheets/assign` — JSON `sheetId`, `studentId`, optional `examId`, `rollNumber`, and `name`. Assigning an existing sheet preserves its PDF and evaluation.
+- `PATCH /api/faculty/:id/sheets/:sheetId/exam` — JSON `examId` (empty clears it).
+- `POST /api/faculty/:id/sheets/:sheetId/evaluation-pdf` — multipart annotated `pdf` and JSON string `evaluationData`; saves a faculty evaluation copy and marks.
+- `POST /api/faculty/:id/sheets/:sheetId/reset-to-original` — restores the original PDF and clears evaluation marks.
+- `PATCH /api/sheets/:sheetId/publish` — publishes a sheet.
+- `POST /api/faculty/:id/sheets/modify` — multipart `operation` (`delete_page`, `add_page`, `replace_page`), `source_pdf_name` or `pdf`, `page_number`, `image` when needed, and optional `output_name`.
 
-```json
-{
-  "id": "STUDENT-003",
-  "name": "Example Student",
-  "role": "student",
-  "password": "secret",
-  "email": "student@example.com",
-  "programme": "B.E. Computer Science",
-  "semester": 5,
-  "designation": ""
-}
-```
+### Students and complaints
 
-Passwords are hashed with `scrypt` before being stored.
+- `GET /api/students/:id/dashboard`, `/sheets`, `/requests`, `/complaints`, `/notifications`, and `/profile` — student views under the same `/api/students/:id` prefix.
+- `POST /api/students/:id/sheets/:sheetId/complaints` — multipart `title`, `description`, annotated `pdf`, and optional `annotationData`.
+- `GET /api/students/:id/complaints/:complaintId` — student complaint detail.
+- `GET /api/faculty/:id/complaints` and `/complaints/:complaintId` — faculty complaint list and detail.
+- `PATCH /api/faculty/:id/complaints/:complaintId` — JSON `status` (`Pending`, `Under Review`, `Resolved`, `Rejected`) and optional `comment`.
+- `POST /api/discrepancies` and `PATCH /api/discrepancies/:id` — legacy discrepancy submission and status update.
+- `GET /api/faculty/:id/dashboard` and `/history` — faculty dashboard and history.
 
-## Shared lookups
-
-### `GET /api/health`
-### `GET /api/users`
-### `GET /api/exams`
-### `GET /api/sheets/:sheetId`
-
-These are read-only helper endpoints used by the portal.
-
-## Student routes
-
-### `GET /api/students/:id/dashboard`
-### `GET /api/students/:id/sheets`
-### `GET /api/students/:id/requests`
-### `GET /api/students/:id/notifications`
-### `GET /api/students/:id/profile`
-
-### `POST /api/discrepancies`
-
-Request body:
-
-```json
-{
-  "sheetId": "SH-2291",
-  "studentId": "STUDENT-001",
-  "question": "Q3 - Design patterns",
-  "message": "I believe this was under-marked."
-}
-```
-
-### `PATCH /api/discrepancies/:id`
-
-Request body:
-
-```json
-{ "status": "Resolved" }
-```
-
-## Faculty routes
-
-### `GET /api/faculty/:id/dashboard`
-### `GET /api/faculty/:id/sheets`
-### `GET /api/faculty/:id/complaints`
-### `GET /api/faculty/:id/history`
-
-### `POST /api/faculty/:id/sheets/process-video`
-
-Request type: `multipart/form-data`
-
-Fields:
-
-- `video` - required video file
-- `output_name` - optional PDF filename
-
-The backend stores the video in `code/data/uploaded/videos`, forwards it to the CV
-service at `http://127.0.0.1:5000/api/video-to-pdf`, then returns the generated PDF metadata.
-
-### `POST /api/faculty/:id/sheets/process-images`
-
-Request type: `multipart/form-data`
-
-Fields:
-
-- `images` - repeated image file field
-- `output_name` - optional PDF filename
-
-The backend stores the images in `code/data/uploaded/images`, forwards them to the CV
-service, then returns the generated PDF metadata.
-
-### `POST /api/faculty/:id/sheets/modify`
-
-Request type: `multipart/form-data`
-
-Fields:
-
-- `operation` - `delete_page`, `add_page`, or `replace_page`
-- `source_pdf_name` - existing PDF name in `code/data/generated/pdfs`
-- `pdf` - optional uploaded source PDF
-- `page_number` - page index for the change
-- `image` - optional replacement or inserted image
-- `output_name` - optional output filename
-
-This route forwards the request to the CV backend `/api/pdf/modify`.
-
-### `POST /api/faculty/:id/sheets/assign`
-
-Request body:
-
-```json
-{
-  "fileName": "answer_sheet_1.pdf",
-  "pdfName": "answer_sheet_1.pdf",
-  "pdfUrl": "/files/generated/pdfs/answer_sheet_1.pdf",
-  "examId": "EX-1",
-  "studentId": "STUDENT-001",
-  "rollNumber": "STUDENT-001",
-  "name": "Gurneet Singh Ahuja",
-  "sourceType": "video",
-  "pagesExtracted": 4
-}
-```
-
-Creates the answer-sheet record in SQLite.
-
-### `PATCH /api/sheets/:sheetId/publish`
-
-Marks a sheet as published.
-
-## Admin routes
-
-### `GET /api/admin/dashboard`
-### `GET /api/admin/students`
-### `GET /api/admin/faculty`
-### `GET /api/admin/examinations`
-### `GET /api/admin/answer-sheets`
-
-## CV bridge
-
-The Node backend talks to the Python service at `CV_BASE_URL`, defaulting to
-`http://127.0.0.1:5000`. The frontend only talks to Node.
+Admin read-only views use `GET /api/admin/dashboard`, `/students`, `/faculty`, `/examinations`, and `/answer-sheets` under the `/api/admin` prefix.

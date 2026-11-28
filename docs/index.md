@@ -23,13 +23,20 @@ Students will be able to view their evaluated answer sheets, verify their questi
 
 The platform is not intended to replace teachers or automatically evaluate handwritten answers. Instead, its goal is to make the evaluation-review process more accessible and transparent for students.
 
-## Progress So Far
+## Current Prototype
 
-As part of the initial requirements-gathering and validation process, we discussed the proposed system with faculty to understand the practical challenges that could arise during its adoption.
+- Faculty create courses, examinations, sets, question formats, and quiz template mappings.
+- Video uploads produce PDFs from stable, sharp frames. Quiz image uploads use registered OCR templates to extract roll numbers and proposed A/B/C/D answers.
+- Faculty review uncertain answers, assign unmatched sheets, annotate and mark PDFs, and publish evaluated sheets.
+- Students view published sheets and submit complaints with annotated copies; faculty can review and respond.
 
-One of the primary concerns identified was the additional effort required to scan and manage a large number of answer sheets. To address this, the proposed workflow assigns the scanning process to a dedicated assistant, while SCBE handles the subsequent organization and management of the scanned documents.
+OCR is not authoritative: faculty must review uncertain and potentially incorrect results. PDF viewing, annotations, and OCR need continued testing on representative documents. This prototype lacks production-grade authentication and access control and must not be deployed publicly with real student data.
 
-Further discussions with faculty and students will be used to refine the requirements and identify additional practical considerations before implementation.
+## Documentation
+
+- [Getting started and workflow](getting-started.md)
+- [Architecture and storage](architecture.md)
+- [Project selection criteria](criteria-for-project-selection.md) (course guidance retained for context)
 
 ## Team Members
 

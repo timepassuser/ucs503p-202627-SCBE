@@ -8,20 +8,31 @@ It lives under `code/cv` and writes all generated PDFs into `code/data/generated
 - Extracts stable pages from a video using frame-difference and Laplacian-sharpness heuristics.
 - Stitches uploaded images into a single PDF.
 - Modifies an existing PDF by deleting, adding, or replacing a page.
+- Runs the supplied quiz OCR templates without changing their segmentation or recognition pipelines.
+
+## Quiz OCR
+
+`POST /api/quiz/extract` accepts multipart `images` (ordered front to back) or one `video`, `mappings` (a JSON array of `{ "course_code": "UCS503", "set_code": "A", "template": "template2_set_a", "exam_id": "EX-1" }`), optional `expected_course` and `expected_template` for subsequent batch sheets, and optional `template` for manual selection. The Node backend filters mappings by session, semester, and optional quiz number before forwarding them. The CV service reads the course and set from the header, prefers an exact set mapping over a course-wide fallback, and returns `template_required` if the course is missing, the course or template differs from the batch, or mappings are missing or ambiguous. Otherwise it returns `extracted`, metadata, and questions, including data-URL crops for review. Answers below 0.55 confidence, invalid raw characters, and existing template review flags require review. The original template requires one page; Set A and B require exactly two in order.
+
+Configure printed set codes and templates on the faculty examination page before upload. The upload page requests the session, semester, and optional quiz number; OCR determines the course. Matching student IDs are assigned automatically only when roll-number confidence is at least 0.85 and the course is detected. The bundled UCS856/2025-26/ODD course-wide fallback uses `original_sheet` without assuming a set or quiz number; because it does not identify a specific examination, those sheets need an examination assigned separately. Review uncertain answers and download JSONL on the faculty sheets page. OCR model downloads and PaddlePaddle installation require network access on first use and a supported Python/platform; see `code/SCBE_OCR_Templates/README.md`.
+
+For one-page quiz templates, select multiple images to process one booklet per image. For two-page templates, upload exactly two images for one student, in front-then-back order; two-page booklets cannot be batched. Each booklet becomes a separate PDF and OCR job; faculty are redirected to review uncertain answers and unmatched students are presented in an assignment queue. The batch progress and retry controls remain available on the upload page for the current session. Individual generated sheets remain available on the sheets page after navigation.
 
 ## Install
 
 ```bash
 cd code/cv
-python -m venv .venv
+python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+Use Python 3.13 for the CV environment. For a Python executable installed through a symlink, use its resolved executable path if `venv` cannot locate the Python standard library.
+
 ## Run
 
 ```bash
-python app.py
+./.venv/bin/python app.py
 ```
 
 The service listens on `http://localhost:5000`.
@@ -148,4 +159,4 @@ From Node.js, call these routes with `fetch` or `axios` using `multipart/form-da
 - Use `images` or `images[]` for page images.
 - Use `pdf` and `image` for PDF modification workflows.
 
-The service is intentionally stateless: the returned PDF filename and metadata are what the Node backend should persist.
+The CV service does not own application records: Node persists sheet and OCR results. The supplied OCR scripts run with CPU oneDNN disabled to avoid an inference incompatibility. This can be slower but does not change the models or image preprocessing.

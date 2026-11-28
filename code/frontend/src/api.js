@@ -35,7 +35,25 @@ export const api = {
   login: (payload) => request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   register: (payload) => request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   users: () => request("/users"),
+  courses: () => request("/courses"),
+  facultyCourses: (facultyId) => request(`/faculty/${facultyId}/courses`),
   exams: () => request("/exams"),
+  ocrTemplates: () => request("/ocr-templates"),
+  createCourse: (facultyId, payload) =>
+    request(`/faculty/${facultyId}/courses`, { method: "POST", body: JSON.stringify(payload) }),
+  createExam: (facultyId, payload) =>
+    request(`/faculty/${facultyId}/exams`, { method: "POST", body: JSON.stringify(payload) }),
+  facultyExam: (facultyId, examId) => request(`/faculty/${facultyId}/exams/${examId}`),
+  updateExam: (facultyId, examId, payload) =>
+    request(`/faculty/${facultyId}/exams/${examId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  saveExamFormat: (facultyId, examId, format) =>
+    request(`/faculty/${facultyId}/exams/${examId}/format`, { method: "PUT", body: JSON.stringify(format) }),
+  deleteExam: (facultyId, examId) =>
+    request(`/faculty/${facultyId}/exams/${examId}`, { method: "DELETE" }),
+  addCourseTag: (facultyId, courseId) =>
+    request(`/faculty/${facultyId}/courses/${courseId}/tag`, { method: "POST" }),
+  removeCourseTag: (facultyId, courseId) =>
+    request(`/faculty/${facultyId}/courses/${courseId}/tag`, { method: "DELETE" }),
   studentDashboard: (id) => request(`/students/${id}/dashboard`),
   studentSheets: (id) => request(`/students/${id}/sheets`),
   studentRequests: (id) => request(`/students/${id}/requests`),
@@ -51,6 +69,14 @@ export const api = {
   facultyDashboard: (id) => request(`/faculty/${id}/dashboard`),
   facultySheets: (id) => request(`/faculty/${id}/sheets`),
   facultyUnassignedSheets: (id) => request(`/faculty/${id}/unassigned-sheets`),
+  extractQuiz: (facultyId, sheetId, formData) => upload(`/faculty/${facultyId}/sheets/${sheetId}/quiz-extract`, formData),
+  quiz: (facultyId, sheetId) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz`),
+  reviewQuiz: (facultyId, sheetId, answers) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz`, { method: "PUT", body: JSON.stringify({ answers }) }),
+  updateSheetExam: (facultyId, sheetId, examId) =>
+    request(`/faculty/${facultyId}/sheets/${sheetId}/exam`, {
+      method: "PATCH",
+      body: JSON.stringify({ examId }),
+    }),
   facultyComplaints: (id) => request(`/faculty/${id}/complaints`),
   facultyComplaint: (facultyId, complaintId) => request(`/faculty/${facultyId}/complaints/${complaintId}`),
   facultyHistory: (id) => request(`/faculty/${id}/history`),

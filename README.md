@@ -1,60 +1,54 @@
-# UCS503P Project Template
+# SCBE — Semi Computer-Based Evaluation
 
-This is a project template for UCS503P Project (2026-27
-ODD). 
+SCBE is a prototype for digitizing, evaluating, publishing, and reviewing physical answer sheets. Faculty can process videos of longer booklets or images of supported quiz layouts, mark the resulting PDFs, and respond to student complaints. Quiz OCR proposes handwritten A/B/C/D answers for human review; it does not replace faculty evaluation.
 
-There are 3 reports in LaTeX format, namely *a*)
-Project Proposal, *b*) Project Report Prototype Stage,
-and *c*) Project Report Final -- each in their
-respective folders.
+## Project layout
 
-Journals are stacked under the folder `journals`, one
-folder for each team member.  A sample entry has been
-made for example.
+- `code/frontend/` — React and Vite portal, including the EmbedPDF viewer.
+- `code/backend/` — Node.js API and SQLite application data.
+- `code/cv/` — Python, OpenCV, and PaddleOCR service.
+- `code/SCBE_OCR_Templates/` — registered quiz layouts and extraction scripts.
+- `code/data/` — local, gitignored database, media, PDFs, and examination formats.
+- `docs/` — project documentation; reports and journals are in their respective folders.
 
-The source code is contained within the folder `code`.
+## Run locally
 
-The documentation is under folder `docs`.
+Use Node.js 24 and Python 3.13. Start the following in separate terminals, from the repository root:
 
-All other aspects of code organisation are left to the
-discretion of the user(s).
-
-## Quick reset
-
-If you want to clear all local app data and reseed two
-test accounts from scratch, run:
-
-```shell
-node code/quick_sample.js
+```bash
+cd code/cv
+python3.13 -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python app.py
 ```
 
-This recreates the SQLite database and seeds:
-- `test_student_one` / `Test Student One`
-- `test_faculty_one` / `Test Faculty One`
-
-Both use their ID as the password.
-
-
-## Docs
-
-As of now, the `docs` is just an organised collection
-of markdown (`md`) files.  But the build procedure is
-using [`mkdocs`](https://google.com/search?q=mkdocs)
-backend.  As a result, any commit into the `master`
-branch of github repository would result in CI/CD based
-build and deployment of the documentation including the
-journals.
-
-For a local DEV-version of the docs for viewing and
-testing, install the local env and issue the following
-command:
-
-``` shell
-make docs
+```bash
+cd code/backend
+npm install
+npm run dev
 ```
 
-### Local `env` for `docs`
-
-``` shell
-
+```bash
+cd code/frontend
+npm install
+npm run dev
 ```
+
+Open `http://localhost:5173`. The frontend proxies `/api` and `/files` to Node on port 4000; Node calls the CV service on port 5000. Start CV before processing media. PaddleOCR may download model files on first use and can take time to initialize. If the CV environment was recreated, start it using `./.venv/bin/python` rather than an already-active shell environment.
+
+## Typical workflow
+
+1. Register faculty and student accounts. Faculty create courses, examinations, sets, and OCR mappings as needed.
+2. Upload a video for a longer examination or images for a quiz. Quiz images are grouped into individual PDFs and processed using the detected course and set.
+3. Review uncertain OCR answers and assign any unmatched sheets. Faculty can open the PDF viewer, annotate, add marks, and save the evaluation.
+4. Publish the sheet to make it visible to the student. Students can view published sheets and submit complaints with annotated PDFs; faculty review and respond.
+
+See [setup and workflow](docs/index.md), the [Node API](code/backend/README.md), [CV API](code/cv/README.md), and [OCR templates](code/SCBE_OCR_Templates/README.md).
+
+## Reset local test data
+
+**Destructive:** stop the Node backend first, then run `node code/quick_sample.js` from the repository root. It clears SQLite table records and files under `code/data/generated/` and `code/data/uploaded/`, then creates `test_student_one` and `test_faculty_one`, each with a password equal to its ID. Examination format files under `code/data/examinations/` are not cleared by this script.
+
+## Prototype limitations
+
+This is a development prototype, not a production-ready examination system. Passwords are salted and hashed, but the application does not yet implement secure session-based authentication and comprehensive access control. Do not expose it publicly or use real student records without a security review. OCR and PDF annotation behavior must be verified on representative sheets, and uncertain results must be checked by faculty.

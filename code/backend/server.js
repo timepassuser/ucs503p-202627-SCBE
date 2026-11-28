@@ -16,6 +16,8 @@ const GENERATED_ANNOTATED_PDF_DIR = path.join(GENERATED_PDF_DIR, "annotated");
 const UPLOADED_VIDEO_DIR = path.join(DATA_DIR, "uploaded", "videos");
 const UPLOADED_IMAGE_DIR = path.join(DATA_DIR, "uploaded", "images");
 const UPLOADED_PDF_DIR = path.join(DATA_DIR, "uploaded", "pdfs");
+const EXAMINATION_DATA_DIR = path.join(DATA_DIR, "examinations");
+const OCR_TEMPLATE_MANIFEST = path.join(CODE_DIR, "SCBE_OCR_Templates", "manifest.json");
 const DB_PATH = path.join(DATA_DIR, "scbe.sqlite");
 const CV_BASE_URL = process.env.CV_BASE_URL || "http://127.0.0.1:5000";
 const PORT = process.env.PORT || 4000;
@@ -29,6 +31,7 @@ for (const directory of [
   UPLOADED_VIDEO_DIR,
   UPLOADED_IMAGE_DIR,
   UPLOADED_PDF_DIR,
+  EXAMINATION_DATA_DIR,
 ]) {
   fs.mkdirSync(directory, { recursive: true });
 }
@@ -36,6 +39,11 @@ for (const directory of [
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
+
+  CREATE TABLE IF NOT EXISTS quiz_extractions (
+    sheetId TEXT PRIMARY KEY,
+    result TEXT NOT NULL
+  );
 
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -60,7 +68,14 @@ db.exec(`
     id TEXT PRIMARY KEY,
     courseId TEXT NOT NULL,
     title TEXT NOT NULL,
-    session TEXT NOT NULL
+    session TEXT NOT NULL,
+    semester TEXT NOT NULL DEFAULT 'ODD'
+  );
+
+  CREATE TABLE IF NOT EXISTS faculty_course_tags (
+    facultyId TEXT NOT NULL,
+    courseId TEXT NOT NULL,
+    PRIMARY KEY (facultyId, courseId)
   );
 
   CREATE TABLE IF NOT EXISTS sheets (
@@ -163,6 +178,17 @@ function ensureSheetSchema() {
 }
 
 ensureSheetSchema();
+
+function ensureExamSchema() {
+  const examColumns = db.prepare("PRAGMA table_info(exams)").all();
+  const columnNames = new Set(examColumns.map((column) => column.name));
+  if (!columnNames.has("semester")) {
+    db.exec("ALTER TABLE exams ADD COLUMN semester TEXT NOT NULL DEFAULT 'ODD';");
+  }
+  if (!columnNames.has("quizNumber")) db.exec("ALTER TABLE exams ADD COLUMN quizNumber INTEGER;");
+}
+
+ensureExamSchema();
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
   const derived = crypto.scryptSync(password, salt, 64).toString("hex");
@@ -329,6 +355,7 @@ function sheetSummary(row) {
     exam,
     course,
     studentName: student?.name || null,
+    hasQuizExtraction: Boolean(db.prepare("SELECT 1 FROM quiz_extractions WHERE sheetId = ?").get(row.id)),
   };
 }
 
@@ -339,6 +366,75 @@ function nextId(prefix, rows) {
     return Math.max(highest, Number(match[1]));
   }, 0);
   return `${prefix}-${max + 1}`;
+}
+
+function examinationFormatPath(examId) {
+  if (!/^[A-Z0-9_-]{2,64}$/.test(examId)) {
+    throw new Error("Invalid examination ID");
+  }
+  return path.join(EXAMINATION_DATA_DIR, `${examId}.json`);
+}
+
+function defaultExaminationFormat(examId) {
+  return { schemaVersion: 1, examId, sets: [] };
+}
+
+function readExaminationFormat(examId) {
+  const formatPath = examinationFormatPath(examId);
+  if (!fs.existsSync(formatPath)) return defaultExaminationFormat(examId);
+  try {
+    const data = JSON.parse(fs.readFileSync(formatPath, "utf8"));
+    return { ...defaultExaminationFormat(examId), ...data, examId, sets: Array.isArray(data.sets) ? data.sets : [] };
+  } catch {
+    return defaultExaminationFormat(examId);
+  }
+}
+
+function validateExaminationFormat(examId, format) {
+  if (!format || !Array.isArray(format.sets)) throw new Error("Format must contain a sets array");
+  const allowedTypes = new Set(["text", "mcq_single", "fill_blank", "true_false", "multipart"]);
+  const setIds = new Set();
+  const setCodes = new Set();
+  for (const set of format.sets) {
+    if (!set?.id || !set?.name || setIds.has(set.id) || !Array.isArray(set.questions)) {
+      throw new Error("Each set needs a unique id, name, and questions array");
+    }
+    setIds.add(set.id);
+    const setCode = String(set.ocrSetCode || "").trim().toUpperCase();
+    const template = set.ocrTemplate || "";
+    if (setCode && !/^[A-Z0-9]{1,20}$/.test(setCode)) throw new Error("OCR set code must contain 1–20 letters or digits");
+    if (setCode && setCodes.has(setCode)) throw new Error(`OCR set code ${setCode} is already used`);
+    if (setCode) setCodes.add(setCode);
+    if (template && !JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).templates.some((entry) => entry.id === template)) throw new Error("Unknown OCR template");
+    if (Boolean(setCode) !== Boolean(template)) throw new Error("Both OCR set code and template are required for a mapping");
+    set.ocrSetCode = setCode;
+    set.ocrTemplate = template;
+    for (const question of set.questions) {
+      if (question.type === "hybrid") question.type = "multipart";
+      if ((question.subparts || []).length > 1) question.type = "multipart";
+      if (!question?.id || !question?.number || !allowedTypes.has(question.type) || !Number.isFinite(Number(question.totalMarks))) {
+        throw new Error("Each question needs a number, type, and total marks");
+      }
+      let subpartMarks = 0;
+      for (const subpart of question.subparts || []) {
+        if (subpart.type === "hybrid") subpart.type = "multipart";
+        if (!subpart?.id || !subpart?.label || !allowedTypes.has(subpart.type) || !Number.isFinite(Number(subpart.marks))) {
+          throw new Error("Each subpart needs a label, type, and marks");
+        }
+        subpartMarks += Number(subpart.marks);
+      }
+      if (subpartMarks > Number(question.totalMarks)) {
+        throw new Error(`Subpart marks cannot exceed the total marks for question ${question.number}`);
+      }
+    }
+  }
+  return { schemaVersion: 1, examId, sets: format.sets };
+}
+
+function writeExaminationFormat(examId, format) {
+  const normalized = validateExaminationFormat(examId, format);
+  fs.writeFileSync(examinationFormatPath(examId), `${JSON.stringify(normalized, null, 2)}\n`);
+  return normalized;
 }
 
 function requireUser(id, role, res) {
@@ -470,6 +566,185 @@ app.get("/api/exams", (_req, res) => {
     course: courseOfExam(exam.id),
   }));
   res.json(exams);
+});
+
+app.get("/api/ocr-templates", (_req, res) => {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8"));
+    res.json(manifest.templates.map(({ id, pages }) => ({ id, pages })));
+  } catch (error) { handleDbError(res, error); }
+});
+
+app.get("/api/courses", (_req, res) => {
+  res.json(db.prepare("SELECT * FROM courses ORDER BY code").all());
+});
+
+app.get("/api/faculty/:id/courses", (req, res) => {
+  const faculty = requireUser(req.params.id, "faculty", res);
+  if (!faculty) return;
+  const courses = db.prepare(`
+    SELECT courses.*, CASE WHEN faculty_course_tags.courseId IS NULL THEN 0 ELSE 1 END AS tagged
+    FROM courses
+    LEFT JOIN faculty_course_tags
+      ON faculty_course_tags.courseId = courses.id AND faculty_course_tags.facultyId = ?
+    ORDER BY courses.code
+  `).all(faculty.id);
+  res.json(courses.map((course) => ({ ...course, tagged: Boolean(course.tagged) })));
+});
+
+app.post("/api/faculty/:id/courses", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+
+    const code = String(req.body?.code || "").trim().toUpperCase();
+    const title = String(req.body?.title || "").trim() || code;
+    if (!/^[A-Z0-9_-]{2,32}$/.test(code)) {
+      return res.status(400).json({ error: "Course ID must contain 2-32 letters, numbers, hyphens, or underscores" });
+    }
+    if (db.prepare("SELECT 1 FROM courses WHERE UPPER(id) = ? OR UPPER(code) = ?").get(code, code)) {
+      return res.status(409).json({ error: "A course with that ID already exists" });
+    }
+
+    db.prepare("INSERT INTO courses (id, code, title) VALUES (?, ?, ?)").run(code, code, title);
+    db.prepare("INSERT INTO faculty_course_tags (facultyId, courseId) VALUES (?, ?)").run(faculty.id, code);
+    res.status(201).json(db.prepare("SELECT * FROM courses WHERE id = ?").get(code));
+  } catch (error) {
+    handleDbError(res, error);
+  }
+});
+
+app.post("/api/faculty/:id/courses/:courseId/tag", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+    const course = db.prepare("SELECT * FROM courses WHERE id = ?").get(req.params.courseId);
+    if (!course) return res.status(404).json({ error: "Course not found" });
+    db.prepare("INSERT OR IGNORE INTO faculty_course_tags (facultyId, courseId) VALUES (?, ?)").run(faculty.id, course.id);
+    res.json({ ...course, tagged: true });
+  } catch (error) {
+    handleDbError(res, error);
+  }
+});
+
+app.delete("/api/faculty/:id/courses/:courseId/tag", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+    db.prepare("DELETE FROM faculty_course_tags WHERE facultyId = ? AND courseId = ?").run(faculty.id, req.params.courseId);
+    res.status(204).end();
+  } catch (error) {
+    handleDbError(res, error);
+  }
+});
+
+app.post("/api/faculty/:id/exams", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+
+    const courseId = String(req.body?.courseId || "").trim();
+    const title = String(req.body?.type || req.body?.title || "").trim();
+    const session = String(req.body?.session || "").trim();
+    const semester = String(req.body?.semester || "").trim().toUpperCase();
+    const quizNumber = title === "Quiz" ? Number(req.body?.quizNumber) : null;
+    const requestedId = String(req.body?.id || "").trim().toUpperCase();
+    if (!courseId || !title || !session) {
+      return res.status(400).json({ error: "courseId, examination type, and session are required" });
+    }
+    if (!new Set(["MST", "EST", "Quiz", "Auxillary"]).has(title)) {
+      return res.status(400).json({ error: "Invalid examination type" });
+    }
+    if (!new Set(["ODD", "EVEN", "SUMMER"]).has(semester)) {
+      return res.status(400).json({ error: "Invalid semester" });
+    }
+    if (title === "Quiz" && (!Number.isSafeInteger(quizNumber) || quizNumber < 1)) return res.status(400).json({ error: "Quiz number must be a positive integer" });
+    if (db.prepare("SELECT 1 FROM exams WHERE courseId = ? AND title = ? AND session = ? AND semester = ? AND quizNumber IS ?").get(courseId, title, session, semester, quizNumber)) return res.status(409).json({ error: "An examination with these details already exists" });
+    if (!db.prepare("SELECT 1 FROM courses WHERE id = ?").get(courseId)) {
+      return res.status(404).json({ error: "Course not found" });
+    }
+
+    const examId = requestedId || nextId("EX", db.prepare("SELECT id FROM exams").all());
+    if (!/^[A-Z0-9_-]{2,64}$/.test(examId)) {
+      return res.status(400).json({ error: "Exam ID must contain 2-64 letters, numbers, hyphens, or underscores" });
+    }
+    if (db.prepare("SELECT 1 FROM exams WHERE id = ?").get(examId)) {
+      return res.status(409).json({ error: "An examination with that ID already exists" });
+    }
+
+    db.prepare("INSERT INTO exams (id, courseId, title, session, semester, quizNumber) VALUES (?, ?, ?, ?, ?, ?)").run(
+      examId,
+      courseId,
+      title,
+      session,
+      semester,
+      quizNumber
+    );
+    const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(examId);
+    res.status(201).json({ ...exam, course: courseOfExam(exam.id) });
+  } catch (error) {
+    handleDbError(res, error);
+  }
+});
+
+app.get("/api/faculty/:id/exams/:examId", (req, res) => {
+  const faculty = requireUser(req.params.id, "faculty", res);
+  if (!faculty) return;
+  const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(req.params.examId);
+  if (!exam) return res.status(404).json({ error: "Examination not found" });
+  res.json({ ...exam, course: courseOfExam(exam.id), format: readExaminationFormat(exam.id) });
+});
+
+app.patch("/api/faculty/:id/exams/:examId", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+    const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(req.params.examId);
+    if (!exam) return res.status(404).json({ error: "Examination not found" });
+    const courseId = String(req.body?.courseId || "").trim();
+    const title = String(req.body?.type || "").trim();
+    const session = String(req.body?.session || "").trim();
+    const semester = String(req.body?.semester || "").trim().toUpperCase();
+    const quizNumber = title === "Quiz" ? Number(req.body?.quizNumber) : null;
+    if (!db.prepare("SELECT 1 FROM courses WHERE id = ?").get(courseId)) return res.status(404).json({ error: "Course not found" });
+    if (!new Set(["MST", "EST", "Quiz", "Auxillary"]).has(title)) return res.status(400).json({ error: "Invalid examination type" });
+    if (!session || !new Set(["ODD", "EVEN", "SUMMER"]).has(semester)) return res.status(400).json({ error: "Invalid session or semester" });
+    if (title === "Quiz" && (!Number.isSafeInteger(quizNumber) || quizNumber < 1)) return res.status(400).json({ error: "Quiz number must be a positive integer" });
+    if (db.prepare("SELECT 1 FROM exams WHERE courseId = ? AND title = ? AND session = ? AND semester = ? AND quizNumber IS ? AND id != ?").get(courseId, title, session, semester, quizNumber, exam.id)) return res.status(409).json({ error: "An examination with these details already exists" });
+    db.prepare("UPDATE exams SET courseId = ?, title = ?, session = ?, semester = ?, quizNumber = ? WHERE id = ?").run(courseId, title, session, semester, quizNumber, exam.id);
+    const updated = db.prepare("SELECT * FROM exams WHERE id = ?").get(exam.id);
+    res.json({ ...updated, course: courseOfExam(updated.id), format: readExaminationFormat(updated.id) });
+  } catch (error) {
+    handleDbError(res, error);
+  }
+});
+
+app.put("/api/faculty/:id/exams/:examId/format", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+    const exam = db.prepare("SELECT id FROM exams WHERE id = ?").get(req.params.examId);
+    if (!exam) return res.status(404).json({ error: "Examination not found" });
+    res.json(writeExaminationFormat(exam.id, req.body));
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Invalid examination format" });
+  }
+});
+
+app.delete("/api/faculty/:id/exams/:examId", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+    const exam = db.prepare("SELECT id FROM exams WHERE id = ?").get(req.params.examId);
+    if (!exam) return res.status(404).json({ error: "Examination not found" });
+    const sheetCount = db.prepare("SELECT COUNT(*) AS count FROM sheets WHERE examId = ?").get(exam.id).count;
+    if (sheetCount > 0) return res.status(409).json({ error: "Cannot delete an examination with assigned answer sheets" });
+    db.prepare("DELETE FROM exams WHERE id = ?").run(exam.id);
+    fs.rmSync(examinationFormatPath(exam.id), { force: true });
+    res.status(204).end();
+  } catch (error) {
+    handleDbError(res, error);
+  }
 });
 
 app.get("/api/sheets/:sheetId", (req, res) => {
@@ -623,7 +898,7 @@ app.get("/api/faculty/:id/dashboard", (req, res) => {
 app.get("/api/faculty/:id/sheets", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
-  const sheets = db.prepare("SELECT * FROM sheets ORDER BY createdAt DESC").all().map(sheetSummary);
+  const sheets = db.prepare("SELECT * FROM sheets WHERE studentId IS NOT NULL ORDER BY createdAt DESC").all().map(sheetSummary);
   res.json(sheets);
 });
 
@@ -635,6 +910,97 @@ app.get("/api/faculty/:id/unassigned-sheets", (req, res) => {
     .all()
     .map(sheetSummary);
   res.json(sheets);
+});
+
+app.post("/api/faculty/:id/sheets/:sheetId/quiz-extract", mixedUpload.fields([{ name: "images", maxCount: 20 }, { name: "video", maxCount: 1 }]), async (req, res) => {
+  try {
+    if (!requireUser(req.params.id, "faculty", res)) return;
+    const sheet = db.prepare("SELECT * FROM sheets WHERE id = ? AND uploadedBy = ?").get(req.params.sheetId, req.params.id);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    const session = String(req.body.session || "").trim();
+    const semester = String(req.body.semester || "").toUpperCase();
+    const quizNumber = String(req.body.quizNumber || "").trim();
+    if (!session || !["ODD", "EVEN", "SUMMER"].includes(semester) || (quizNumber && !/^[1-9]\d*$/.test(quizNumber))) return res.status(400).json({ error: "Valid session, semester, and optional quiz number are required" });
+    const exams = db.prepare("SELECT * FROM exams WHERE LOWER(title) = 'quiz' AND session = ? AND semester = ?").all(session, semester).filter((exam) => !quizNumber || String(exam.quizNumber) === quizNumber);
+    const mappings = exams.flatMap((exam) => readExaminationFormat(exam.id).sets.filter((set) => set.ocrSetCode && set.ocrTemplate).map((set) => ({ course_code: courseOfExam(exam.id)?.code, set_code: set.ocrSetCode, template: set.ocrTemplate, exam_id: exam.id, quiz_number: exam.quizNumber })));
+    const defaults = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).default_mappings || [];
+    mappings.push(...defaults.filter((mapping) => mapping.session === session && mapping.semester === semester && mapping.exam_type.toLowerCase() === "quiz" && (!quizNumber || !mapping.quiz_number || String(mapping.quiz_number) === quizNumber)));
+    const form = new FormData();
+    form.append("mappings", JSON.stringify(mappings));
+    if (req.body.expectedCourse) form.append("expected_course", req.body.expectedCourse);
+    if (req.body.expectedTemplate) form.append("expected_template", req.body.expectedTemplate);
+    if (req.body.template) form.append("template", req.body.template);
+    for (const file of req.files?.images || []) appendFile(form, "images", file);
+    if (req.files?.video?.[0]) appendFile(form, "video", req.files.video[0]);
+    const result = await forwardToCv("/api/quiz/extract", form);
+    if (result.status === "extracted") {
+      const roll = String(result.metadata?.roll_number || "").trim();
+      const course = String(result.metadata?.course_code || "").toUpperCase();
+      const exam = result.exam_id ? exams.find((entry) => entry.id === result.exam_id && courseOfExam(entry.id)?.code.toUpperCase() === course) : null;
+      if (result.exam_id && !exam) throw new Error("Invalid examination returned by CV service");
+      const trustedIdentity = result.metadata?.roll_number_confidence >= 0.85 && Boolean(course);
+      const student = roll && trustedIdentity ? db.prepare("SELECT id FROM users WHERE role = 'student' AND LOWER(id) = LOWER(?)").get(roll) : null;
+      db.prepare("INSERT INTO quiz_extractions (sheetId, result) VALUES (?, ?) ON CONFLICT(sheetId) DO UPDATE SET result = excluded.result").run(sheet.id, JSON.stringify(result));
+      db.prepare("UPDATE sheets SET examId = ?, detectedRollNumber = ?, studentId = COALESCE(studentId, ?) WHERE id = ?").run(exam?.id || null, roll || null, student?.id || null, sheet.id);
+      result.assignedStudentId = student?.id || sheet.studentId || null;
+    }
+    res.json(result);
+  } catch (error) { handleDbError(res, error); }
+});
+
+app.get("/api/faculty/:id/sheets/:sheetId/quiz", (req, res) => {
+  if (!requireUser(req.params.id, "faculty", res)) return;
+  const row = db.prepare("SELECT quiz_extractions.result FROM quiz_extractions JOIN sheets ON sheets.id = quiz_extractions.sheetId WHERE sheets.id = ? AND sheets.uploadedBy = ?").get(req.params.sheetId, req.params.id);
+  if (!row) return res.status(404).json({ error: "Quiz extraction not found" });
+  res.json(JSON.parse(row.result));
+});
+
+app.put("/api/faculty/:id/sheets/:sheetId/quiz", (req, res) => {
+  if (!requireUser(req.params.id, "faculty", res)) return;
+  const row = db.prepare("SELECT quiz_extractions.result FROM quiz_extractions JOIN sheets ON sheets.id = quiz_extractions.sheetId WHERE sheets.id = ? AND sheets.uploadedBy = ?").get(req.params.sheetId, req.params.id);
+  if (!row) return res.status(404).json({ error: "Quiz extraction not found" });
+  const result = JSON.parse(row.result);
+  const answers = req.body?.answers;
+  if (!answers || typeof answers !== "object" || Array.isArray(answers)) return res.status(400).json({ error: "Answers are required" });
+  for (const question of result.questions) {
+    const supplied = Object.hasOwn(answers, String(question.question_number));
+    if (!question.review_required && !supplied) continue;
+    const answer = String(answers[question.question_number] || "").toUpperCase();
+    if (!["A", "B", "C", "D"].includes(answer)) return res.status(400).json({ error: `Choose an answer for question ${question.question_number}` });
+    question.option = answer;
+    question.review_required = false;
+    question.manually_reviewed = true;
+  }
+  db.prepare("UPDATE quiz_extractions SET result = ? WHERE sheetId = ?").run(JSON.stringify(result), req.params.sheetId);
+  res.json(result);
+});
+
+app.get("/api/faculty/:id/sheets/:sheetId/quiz.jsonl", (req, res) => {
+  if (!requireUser(req.params.id, "faculty", res)) return;
+  const row = db.prepare("SELECT quiz_extractions.result FROM quiz_extractions JOIN sheets ON sheets.id = quiz_extractions.sheetId WHERE sheets.id = ? AND sheets.uploadedBy = ?").get(req.params.sheetId, req.params.id);
+  if (!row) return res.status(404).json({ error: "Quiz extraction not found" });
+  const result = JSON.parse(row.result);
+  if (result.questions.some((question) => question.review_required)) return res.status(409).json({ error: "Review uncertain answers before downloading" });
+  res.type("application/x-ndjson").attachment(`${req.params.sheetId}-answers.jsonl`).send(result.questions.map((question) => JSON.stringify({ question_number: question.question_number, option: question.option, confidence: question.confidence, manually_reviewed: Boolean(question.manually_reviewed) })).join("\n") + "\n");
+});
+
+app.patch("/api/faculty/:id/sheets/:sheetId/exam", (req, res) => {
+  try {
+    const faculty = requireUser(req.params.id, "faculty", res);
+    if (!faculty) return;
+
+    const sheet = db.prepare("SELECT * FROM sheets WHERE id = ?").get(req.params.sheetId);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+
+    const examId = String(req.body?.examId || "").trim();
+    const exam = examId ? db.prepare("SELECT * FROM exams WHERE id = ?").get(examId) : null;
+    if (examId && !exam) return res.status(404).json({ error: "Exam not found" });
+
+    db.prepare("UPDATE sheets SET examId = ? WHERE id = ?").run(examId || null, sheet.id);
+    res.json(sheetSummary(db.prepare("SELECT * FROM sheets WHERE id = ?").get(sheet.id)));
+  } catch (error) {
+    handleDbError(res, error);
+  }
 });
 
 app.get("/api/faculty/:id/complaints", (req, res) => {
@@ -976,21 +1342,13 @@ app.post("/api/faculty/:id/sheets/assign", (req, res) => {
     if (sheetId) {
       db.prepare(`
         UPDATE sheets
-        SET examId = ?, studentId = ?, published = 0, evaluations = ?, fileName = ?, fileUrl = ?, originalFileName = ?, originalFileUrl = ?, detectedRollNumber = ?, detectedName = ?, uploadedBy = ?, createdAt = ?, sourceType = ?
+        SET examId = ?, studentId = ?, published = 0, detectedRollNumber = COALESCE(?, detectedRollNumber), detectedName = COALESCE(?, detectedName)
         WHERE id = ?
       `).run(
         examId || null,
         studentId,
-        JSON.stringify([]),
-        finalFileName,
-        finalFileUrl,
-        finalFileName,
-        finalFileUrl,
         rollNumber || null,
         name || null,
-        faculty.id,
-        createdAt,
-        sourceType,
         targetSheetId
       );
     } else {

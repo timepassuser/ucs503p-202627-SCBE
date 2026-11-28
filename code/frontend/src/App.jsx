@@ -11,8 +11,12 @@ import {
 } from "./pages/student.jsx";
 import {
   FacultyComplaints,
+  FacultyCourses,
   FacultyDashboard,
+  FacultyExaminationDetail,
+  FacultyExaminations,
   FacultyHistory,
+  FacultyQuizReview,
   FacultySheets,
   FacultyUpload,
 } from "./pages/faculty.jsx";
@@ -141,11 +145,36 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/faculty/quiz-review/:sheetId" element={<ProtectedRoute user={user} role="faculty"><FacultyQuizReview user={user} onLogout={() => setUser(null)} /></ProtectedRoute>} />
       <Route
         path="/faculty/upload"
         element={
           <ProtectedRoute user={user} role="faculty">
             <FacultyUpload user={user} onLogout={() => setUser(null)} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/faculty/courses"
+        element={
+          <ProtectedRoute user={user} role="faculty">
+            <FacultyCourses user={user} onLogout={() => setUser(null)} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/faculty/examinations"
+        element={
+          <ProtectedRoute user={user} role="faculty">
+            <FacultyExaminations user={user} onLogout={() => setUser(null)} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/faculty/examinations/:examId"
+        element={
+          <ProtectedRoute user={user} role="faculty">
+            <FacultyExaminationDetail user={user} onLogout={() => setUser(null)} />
           </ProtectedRoute>
         }
       />

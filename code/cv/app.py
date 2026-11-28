@@ -1,7 +1,13 @@
 from __future__ import annotations
 
 import io
+import base64
+import importlib.util
+import json
 import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +34,124 @@ STABLE_FRAMES_REQUIRED = 10
 
 app = Flask(__name__)
 CORS(app)
+
+OCR_TEMPLATE_DIR = BASE_DIR / "SCBE_OCR_Templates" / "templates"
+
+
+def load_ocr_templates() -> dict[str, tuple[str, int]]:
+    manifest = json.loads((OCR_TEMPLATE_DIR.parent / "manifest.json").read_text(encoding="utf-8"))
+    templates = {}
+    for entry in manifest["templates"]:
+        template_id = entry["id"]
+        script = Path(entry["script"])
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", template_id) or template_id in templates:
+            raise ValueError(f"Invalid or duplicate OCR template ID: {template_id}")
+        if script.parent != Path("templates") or script.suffix != ".py" or not (OCR_TEMPLATE_DIR / script.name).is_file():
+            raise ValueError(f"Invalid OCR template script: {script}")
+        if not isinstance(entry["pages"], int) or entry["pages"] < 1:
+            raise ValueError(f"Invalid page count for OCR template: {template_id}")
+        templates[template_id] = (script.name, entry["pages"])
+    return templates
+
+
+OCR_TEMPLATES = load_ocr_templates()
+
+
+def quiz_metadata(image_path: Path) -> dict[str, Any]:
+    from paddleocr import PaddleOCR
+
+    spec = importlib.util.spec_from_file_location("scbe_ocr_header", OCR_TEMPLATE_DIR / "set_a_two_page.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    image = cv2.imread(str(image_path))
+    if image is None:
+        raise ValueError("Cannot read the first page image")
+    header = image[:max(1, int(image.shape[0] * module.HEADER_RATIO)), :]
+    header = module.resize_max_side(header, module.HEADER_MAX_SIDE)
+    ocr = PaddleOCR(text_detection_model_name="PP-OCRv6_small_det", text_recognition_model_name="PP-OCRv6_small_rec", use_doc_orientation_classify=False, use_doc_unwarping=False, use_textline_orientation=False, text_recognition_batch_size=4, device="cpu", cpu_threads=4, enable_mkldnn=False)
+    return module.extract_metadata(ocr.predict(input=header)[0])
+
+
+@app.post("/api/quiz/extract")
+def extract_quiz():
+    try:
+        mappings = json.loads(request.form.get("mappings", "[]"))
+        expected_course = request.form.get("expected_course", "").strip().upper()
+        expected_template = request.form.get("expected_template", "").strip()
+        selected = request.form.get("template", "").strip()
+        if not isinstance(mappings, list):
+            return jsonify({"error": "mappings must be an array"}), 400
+        with tempfile.TemporaryDirectory(prefix="scbe-quiz-") as temporary:
+            work = Path(temporary)
+            images = request.files.getlist("images")
+            video = request.files.get("video")
+            pages = []
+            if video and images:
+                return jsonify({"error": "Provide images or a video, not both"}), 400
+            if video:
+                video_path = work / "input-video"
+                video.save(video_path)
+                extraction = extract_pages_from_video(video_path)
+                for index, page in enumerate(extraction["pages"]):
+                    page_path = work / f"page-{index}.png"
+                    if not cv2.imwrite(str(page_path), page["frame"]):
+                        raise ValueError("Could not save extracted page")
+                    pages.append(page_path)
+            else:
+                for index, image in enumerate(images):
+                    page_path = work / f"page-{index}.png"
+                    image.save(page_path)
+                    pages.append(page_path)
+            if not pages:
+                return jsonify({"error": "At least one page is required"}), 400
+            metadata = quiz_metadata(pages[0])
+            course = str(metadata.get("course_code") or "").upper()
+            set_code = str(metadata.get("set_code") or "").upper()
+            if not course:
+                return jsonify({"status": "template_required", "metadata": metadata, "error": "The course code could not be detected; check the image."}), 200
+            if expected_course and course != expected_course:
+                return jsonify({"status": "template_required", "metadata": metadata, "error": f"Detected course {course} differs from batch course {expected_course}."}), 200
+            matches = [entry for entry in mappings if str(entry.get("course_code", "")).upper() == course and (not entry.get("set_code") or (set_code and str(entry["set_code"]).upper() == set_code))]
+            exact = [entry for entry in matches if entry.get("set_code")]
+            if exact:
+                matches = exact
+            if len(matches) > 1:
+                return jsonify({"status": "template_required", "metadata": metadata, "error": "Multiple examination mappings match; specify the quiz number or resolve duplicate mappings."}), 200
+            match = matches[0] if matches else None
+            if not selected and match:
+                selected = match.get("template", "")
+            if not selected:
+                return jsonify({"status": "template_required", "metadata": metadata, "templates": list(OCR_TEMPLATES), "error": f"No template matches course {course} and the supplied examination details; configure a mapping or select one manually."}), 200
+            if selected not in OCR_TEMPLATES:
+                return jsonify({"error": "Unknown template"}), 400
+            if expected_template and selected != expected_template:
+                return jsonify({"status": "template_required", "metadata": metadata, "error": "The detected template differs from the first booklet in this batch."}), 200
+            script, count = OCR_TEMPLATES[selected]
+            if len(pages) != count:
+                return jsonify({"error": f"Template {selected} requires {count} page(s); received {len(pages)}", "metadata": metadata}), 400
+            output = work / "output"
+            run = subprocess.run([sys.executable, str(OCR_TEMPLATE_DIR / script), *map(str, pages), "--output-dir", str(output)], capture_output=True, text=True, timeout=600)
+            if run.returncode:
+                app.logger.error("Quiz OCR failed: %s", run.stderr[-4000:])
+                return jsonify({"error": "Quiz extraction failed; check the CV server logs."}), 422
+            result = json.loads((output / "extraction_result.json").read_text(encoding="utf-8"))
+            questions = result.get("answer_table", {}).get("questions", [])
+            if not questions:
+                return jsonify({"error": "No answers were segmented; inspect the source images and template."}), 422
+            for question in questions:
+                raw = str(question.get("raw_ocr_text") or "").strip()
+                confidence = question.get("confidence")
+                question["review_required"] = bool(question.get("review_required") or not isinstance(confidence, (int, float)) or confidence < 0.55 or raw.upper() not in {"A", "B", "C", "D"})
+                crop = question.get("answer_box_image") or str(output / "responses" / f"Q{question['question_number']:02d}.png")
+                crop_path = Path(crop).resolve()
+                if crop_path.is_relative_to(output.resolve()) and crop_path.is_file():
+                    question["crop_data_url"] = "data:image/png;base64," + base64.b64encode(crop_path.read_bytes()).decode("ascii")
+            return jsonify({"status": "extracted", "template": selected, "exam_id": match.get("exam_id") if match else None, "metadata": result.get("metadata", metadata), "questions": questions})
+    except (ValueError, json.JSONDecodeError) as error:
+        return jsonify({"error": str(error)}), 400
+    except (ImportError, subprocess.TimeoutExpired) as error:
+        app.logger.exception("Quiz OCR unavailable")
+        return jsonify({"error": f"Quiz OCR unavailable: {error}"}), 503
 
 
 def ensure_directories() -> None:

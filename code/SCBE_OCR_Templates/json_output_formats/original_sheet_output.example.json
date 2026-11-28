@@ -1,0 +1,54 @@
+{
+  "source_image": "path/to/sheet.jpg",
+  "metadata": {
+    "roll_number": "1234567890",
+    "course_code": "UCS856",
+    "set_code": "XBCF19BE9",
+    "ocr_text": [
+      {
+        "text": "Roll No: 1234567890",
+        "confidence": 0.98
+      }
+    ],
+    "roll_number_confidence": 0.98,
+    "course_code_confidence": 0.97,
+    "set_code_confidence": 0.96
+  },
+  "answer_table": {
+    "bounds": {
+      "left": 100,
+      "top": 300,
+      "right": 1400,
+      "bottom": 1800
+    },
+    "question_count": 2,
+    "questions": [
+      {
+        "question_number": 1,
+        "option": "A",
+        "confidence": 0.94,
+        "raw_ocr_text": "A",
+        "separator_detected": true,
+        "review_required": false,
+        "review_reasons": []
+      },
+      {
+        "question_number": 2,
+        "option": null,
+        "confidence": 0.41,
+        "raw_ocr_text": "0",
+        "separator_detected": true,
+        "review_required": true,
+        "review_reasons": [
+          "No valid A/B/C/D option recognized."
+        ]
+      }
+    ]
+  },
+  "review_required": {
+    "metadata_fields": [],
+    "question_numbers": [
+      2
+    ]
+  }
+}

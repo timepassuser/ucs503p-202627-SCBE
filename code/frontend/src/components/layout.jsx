@@ -11,6 +11,8 @@ const NAV = {
   faculty: [
     { to: "/faculty/dashboard", label: "Dashboard" },
     { to: "/faculty/sheets", label: "Assigned Sheets" },
+    { to: "/faculty/courses", label: "Courses" },
+    { to: "/faculty/examinations", label: "Examinations" },
     { to: "/faculty/upload", label: "Upload / Process" },
     { to: "/faculty/complaints", label: "Student Complaints" },
     { to: "/faculty/history", label: "Review History" },

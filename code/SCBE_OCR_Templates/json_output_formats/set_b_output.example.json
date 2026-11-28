@@ -1,0 +1,63 @@
+{
+  "template": "template2_set_b",
+  "source_images": {
+    "front": "path/to/front.jpg",
+    "back": "path/to/back.jpg"
+  },
+  "metadata": {
+    "roll_number": "1234567890",
+    "course_code": "UCS856",
+    "set_code": "A",
+    "ocr_text": [
+      {
+        "text": "Roll No: 1234567890",
+        "confidence": 0.98
+      }
+    ],
+    "roll_number_confidence": 0.98,
+    "course_code_confidence": 0.97,
+    "set_code_confidence": 0.96
+  },
+  "answer_table": {
+    "question_count": 20,
+    "questions": [
+      {
+        "question_number": 1,
+        "option": "B",
+        "confidence": 0.91,
+        "raw_ocr_text": "B",
+        "ocr_views": {
+          "original": {
+            "text": "B",
+            "option": "B",
+            "confidence": 0.91
+          },
+          "preprocessed": {
+            "text": "B",
+            "option": "B",
+            "confidence": 0.89
+          },
+          "selected": "original"
+        },
+        "answer_box_image": "output_set_a/page_1_answer_boxes/Q01.png",
+        "processed_answer_image": "output_set_a/processed_answer_crops/Q01.png",
+        "review_required": false,
+        "review_reasons": []
+      }
+    ]
+  },
+  "review_required": {
+    "metadata_fields": [],
+    "question_numbers": []
+  },
+  "debug": {
+    "front": {
+      "detection_image": "output_set_b/page_1_detection.jpg",
+      "rectified_image": "output_set_b/page_1_rectified.jpg"
+    },
+    "back": {
+      "detection_image": "output_set_b/page_2_detection.jpg",
+      "rectified_image": "output_set_b/page_2_rectified.jpg"
+    }
+  }
+}
