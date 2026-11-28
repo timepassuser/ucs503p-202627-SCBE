@@ -1,0 +1,57 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'code/backend/**'
+      - 'code/frontend/**'
+      - 'code/cv/**'
+      - 'code/SCBE_OCR_Templates/**'
+      - 'code/deploy_ec2.sh'
+      - '.github/workflows/deploy-ec2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scbe-ec2-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+      EC2_REPO_PATH: ${{ secrets.EC2_REPO_PATH }}
+      EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+      EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+    steps:
+      - name: Deploy latest master to EC2
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          : "${EC2_HOST:?Set the EC2_HOST secret}"
+          : "${EC2_USER:?Set the EC2_USER secret}"
+          : "${EC2_REPO_PATH:?Set the EC2_REPO_PATH secret}"
+          : "${EC2_SSH_PRIVATE_KEY:?Set the EC2_SSH_PRIVATE_KEY secret}"
+          : "${EC2_KNOWN_HOSTS:?Set the EC2_KNOWN_HOSTS secret}"
+          [[ "$EC2_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$EC2_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$EC2_REPO_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > "$HOME/.ssh/scbe_deploy"
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/scbe_deploy" "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/scbe_deploy" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 "$EC2_USER@$EC2_HOST" "bash -s -- $EC2_REPO_PATH $GITHUB_SHA" <<'REMOTE'
+          set -Eeuo pipefail
+          cd -- "$1"
+          git fetch --no-tags origin master
+          git merge-base --is-ancestor "$2" refs/remotes/origin/master || { echo "Workflow commit is not on origin/master" >&2; exit 1; }
+          git show refs/remotes/origin/master:code/deploy_ec2.sh | bash -s -- refs/remotes/origin/master
+          REMOTE
