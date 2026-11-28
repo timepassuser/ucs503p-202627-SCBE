@@ -55,6 +55,8 @@ bash code/setup_ec2.sh
 
 The script installs prerequisites, Node.js 24, Python 3.13 and application dependencies, builds the frontend, and installs `scbe-cv` and `scbe-node` systemd services. It does not reset the database or create sample accounts. An existing CV virtual environment must already use Python 3.13. Amazon Linux 2 and ARM instances are not supported by this script.
 
+On an existing instance, if CV fails with `ImportError: libGL.so.1`, install the missing system library once with `sudo dnf install -y libglvnd-glx`, then restart CV with `sudo systemctl restart scbe-cv` and check `curl http://127.0.0.1:5000/api/health`. The setup script installs this prerequisite for new instances.
+
 By default, Node serves the frontend and API over **HTTP on `0.0.0.0:80`**, while CV listens only on `127.0.0.1:5000`. Restrict the EC2 security-group rule for TCP 80 to trusted client IPs. This exposes an unauthenticated prototype over unencrypted HTTP: do not use real student data. An HTTPS-hosted iframe cannot load this HTTP endpoint; that requires an HTTPS domain and TLS reverse proxy.
 
 To keep Node private instead, rerun the script with `SCBE_BIND_HOST=127.0.0.1`, then open a tunnel from your computer and visit `http://127.0.0.1:8080`:

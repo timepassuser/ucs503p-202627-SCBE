@@ -70,21 +70,42 @@ if changed code/cv code/SCBE_OCR_Templates; then
 fi
 
 if (( restart_cv )); then
+  echo "Checking OpenCV import..."
+  if ! code/cv/.venv/bin/python -c 'import cv2'; then
+    echo "OpenCV could not load. On Amazon Linux 2023, check native dependencies, including: sudo dnf install -y libglvnd-glx" >&2
+    exit 1
+  fi
   echo "Restarting CV service..."
   sudo -n systemctl restart scbe-cv.service
-  sudo -n systemctl is-active --quiet scbe-cv.service
 fi
 if (( restart_node )); then
   echo "Restarting Node service..."
   sudo -n systemctl restart scbe-node.service
-  sudo -n systemctl is-active --quiet scbe-node.service
 fi
 
+wait_for_health() {
+  local service="$1"
+  local url="$2"
+  local deadline=$((SECONDS + 120))
+  echo "Waiting up to 120 seconds for $service health check..."
+  while (( SECONDS < deadline )); do
+    if curl --fail --silent --max-time 5 "$url" >/dev/null 2>&1; then
+      echo "$service is ready."
+      return 0
+    fi
+    sleep 2
+  done
+  echo "$service did not become healthy at $url." >&2
+  systemctl show "$service" --property=ActiveState,SubState,Result,ExecMainCode,ExecMainStatus,NRestarts --no-pager >&2 || true
+  echo "On EC2, inspect the service: sudo journalctl -u $service -n 100 --no-pager" >&2
+  return 1
+}
+
 if (( restart_node )); then
-  curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1/api/health >/dev/null
+  wait_for_health scbe-node.service http://127.0.0.1/api/health
 fi
 if (( restart_cv )); then
-  curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-connrefused http://127.0.0.1:5000/api/health >/dev/null
+  wait_for_health scbe-cv.service http://127.0.0.1:5000/api/health
 fi
 
 printf '%s\n' "$TARGET" > "$MARKER.tmp"

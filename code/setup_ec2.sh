@@ -51,7 +51,7 @@ for unit in scbe-cv.service scbe-node.service; do
 done
 
 echo "Installing Amazon Linux prerequisites..."
-sudo dnf install -y ca-certificates curl-minimal xz python3 python3-pip glib2 libgomp
+sudo dnf install -y ca-certificates curl-minimal xz python3 python3-pip glib2 libgomp libglvnd-glx
 
 TEMP_DIR="$(mktemp -d)"
 mkdir -p "$RUNTIME_DIR"
@@ -83,6 +83,7 @@ else
   "$PYTHON_313" -m venv "$CODE_DIR/cv/.venv"
 fi
 "$CODE_DIR/cv/.venv/bin/python" -m pip install -r "$CODE_DIR/cv/requirements.txt"
+"$CODE_DIR/cv/.venv/bin/python" -c 'import cv2'
 
 echo "Installing Node dependencies and building the frontend..."
 (cd "$CODE_DIR/backend" && npm ci --omit=dev)
