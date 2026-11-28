@@ -66,11 +66,6 @@ export function LoginPage({ onLogin }) {
               SCBE gives students access to evaluated sheets, faculty a cleaner upload and review
               flow, and the examination cell a single place to track the paper trail.
             </p>
-            <ul className="hero-points">
-              <li>Scoped portals for student, faculty, and admin access</li>
-              <li>Video and image processing routed through the CV backend</li>
-              <li>Generated PDFs land in `code/data/generated/pdfs`</li>
-            </ul>
           </div>
         <div className="foot-note">Semi Computer-Based Evaluation</div>
       </div>
@@ -115,6 +110,7 @@ export function LoginPage({ onLogin }) {
           <p className="auth-foot">
             New here? <Link to="/register">Create an account</Link>
           </p>
+          <p className="auth-foot"><a href="/api/openapi.json" target="_blank" rel="noreferrer">OpenAPI specification</a></p>
         </div>
       </div>
     </div>

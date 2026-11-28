@@ -10,6 +10,8 @@ npm run dev
 
 The default address is `http://127.0.0.1:4000`. `HOST`, `PORT`, and `CV_BASE_URL` can override the host, port, and CV address (default `http://127.0.0.1:5000`). Restart Node after changing server code. The CV service must be running for media and OCR processing.
 
+The machine-readable OpenAPI document is `openapi.json` and is served at `/api/openapi.json` on both local and deployed Node servers. The sign-in page links to it.
+
 ## Storage and security
 
 SQLite is stored at `code/data/scbe.sqlite`; examination formats are JSON files in `code/data/examinations/`. Node stores uploaded media under `code/data/uploaded/`, generated originals under `code/data/generated/pdfs/originals/`, and annotated copies under `code/data/generated/pdfs/annotated/`. Corresponding `/files/uploaded/...` and `/files/generated/pdfs/originals/...` or `/files/generated/pdfs/annotated/...` URLs serve files.

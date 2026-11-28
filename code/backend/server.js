@@ -506,6 +506,10 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true, service: "scbe-backend", db: path.basename(DB_PATH) });
 });
 
+app.get("/api/openapi.json", (_req, res) => {
+  res.sendFile(path.join(__dirname, "openapi.json"));
+});
+
 app.post("/api/auth/login", (req, res) => {
   const { id, role, password } = req.body || {};
   if (!id || !role || !password) {
