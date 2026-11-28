@@ -7,6 +7,12 @@ RUNTIME_DIR="${HOME}/.local/share/scbe"
 NODE_DIR="${RUNTIME_DIR}/node-v${NODE_VERSION}-linux-x64"
 SERVICE_USER="$(id -un)"
 TEMP_DIR=""
+BIND_HOST="${SCBE_BIND_HOST:-0.0.0.0}"
+
+case "$BIND_HOST" in
+  0.0.0.0|127.0.0.1) ;;
+  *) echo "SCBE_BIND_HOST must be 0.0.0.0 or 127.0.0.1." >&2; exit 1 ;;
+esac
 
 cleanup() {
   if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then
@@ -115,7 +121,10 @@ Wants=scbe-cv.service
 Type=simple
 User=$SERVICE_USER
 WorkingDirectory=$CODE_DIR/backend
-Environment="NODE_ENV=production" "HOST=127.0.0.1" "PORT=4000" "CV_BASE_URL=http://127.0.0.1:5000"
+Environment="NODE_ENV=production" "HOST=$BIND_HOST" "PORT=80" "CV_BASE_URL=http://127.0.0.1:5000"
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
 ExecStart="$NODE_DIR/bin/node" "$CODE_DIR/backend/server.js"
 Restart=on-failure
 RestartSec=5
@@ -129,9 +138,15 @@ sudo systemctl enable scbe-cv.service scbe-node.service
 sudo systemctl restart scbe-cv.service scbe-node.service
 
 echo
-echo "Setup complete. Both services listen only on the EC2 instance's loopback interface."
-echo "From your own computer, use: ssh -i <key.pem> -L 4000:127.0.0.1:4000 ec2-user@<ec2-host>"
-echo "Then open http://127.0.0.1:4000 on your computer."
+if [[ "$BIND_HOST" == "0.0.0.0" ]]; then
+  echo "Setup complete. Node listens on all interfaces on port 80; CV remains local."
+  echo "Allow TCP port 80 in the EC2 security group only for trusted client IPs."
+  echo "An HTTPS website cannot embed this HTTP service; HTTPS requires a domain and TLS proxy."
+else
+  echo "Setup complete. Both services listen only on the EC2 instance's loopback interface."
+  echo "From your own computer, use: ssh -i <key.pem> -L 8080:127.0.0.1:80 ec2-user@<ec2-host>"
+  echo "Then open http://127.0.0.1:8080 on your computer."
+fi
 echo "Check services: sudo systemctl status scbe-cv scbe-node"
 echo "Follow logs:   sudo journalctl -fu scbe-cv  (or scbe-node)"
 echo "OCR models may download on first use. Existing application data was not reset."

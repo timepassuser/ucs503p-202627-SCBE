@@ -55,11 +55,15 @@ bash code/setup_ec2.sh
 
 The script installs prerequisites, Node.js 24, Python 3.13 and application dependencies, builds the frontend, and installs `scbe-cv` and `scbe-node` systemd services. It does not reset the database or create sample accounts. An existing CV virtual environment must already use Python 3.13. Amazon Linux 2 and ARM instances are not supported by this script.
 
-Both services bind to `127.0.0.1` because the prototype does not have production-grade authentication. From your own computer, open a tunnel and visit `http://127.0.0.1:4000`:
+By default, Node serves the frontend and API over **HTTP on `0.0.0.0:80`**, while CV listens only on `127.0.0.1:5000`. Restrict the EC2 security-group rule for TCP 80 to trusted client IPs. This exposes an unauthenticated prototype over unencrypted HTTP: do not use real student data. An HTTPS-hosted iframe cannot load this HTTP endpoint; that requires an HTTPS domain and TLS reverse proxy.
+
+To keep Node private instead, rerun the script with `SCBE_BIND_HOST=127.0.0.1`, then open a tunnel from your computer and visit `http://127.0.0.1:8080`:
 
 ```bash
-ssh -i <key.pem> -L 4000:127.0.0.1:4000 ec2-user@<ec2-host>
+ssh -i <key.pem> -L 8080:127.0.0.1:80 ec2-user@<ec2-host>
 ```
+
+To apply an updated script on an existing instance, pull the changes, stop the old services with `sudo systemctl stop scbe-node scbe-cv`, then run `bash code/setup_ec2.sh`. The script recreates the managed service files, enables and starts them, and does not reset application data. Ensure nothing else is listening on port 80 before starting.
 
 Check logs with `sudo journalctl -fu scbe-cv` or `sudo journalctl -fu scbe-node`; restart a service with `sudo systemctl restart scbe-cv` or `sudo systemctl restart scbe-node`. After frontend changes, rebuild with `cd code/frontend && npm ci && npm run build`; restart Node after backend changes and CV after Python changes. OCR models may download on first use.
 
