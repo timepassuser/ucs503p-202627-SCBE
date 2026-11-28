@@ -45,6 +45,24 @@ Open `http://localhost:5173`. The frontend proxies `/api` and `/files` to Node o
 
 See [setup and workflow](docs/index.md), the [Node API](code/backend/README.md), [CV API](code/cv/README.md), and [OCR templates](code/SCBE_OCR_Templates/README.md).
 
+## Amazon Linux EC2 setup
+
+On an **Amazon Linux 2023 x86_64** instance with `sudo`, Git, network access, and sufficient disk and memory for PaddleOCR, clone the repository and run:
+
+```bash
+bash code/setup_ec2.sh
+```
+
+The script installs prerequisites, Node.js 24, Python 3.13 and application dependencies, builds the frontend, and installs `scbe-cv` and `scbe-node` systemd services. It does not reset the database or create sample accounts. An existing CV virtual environment must already use Python 3.13. Amazon Linux 2 and ARM instances are not supported by this script.
+
+Both services bind to `127.0.0.1` because the prototype does not have production-grade authentication. From your own computer, open a tunnel and visit `http://127.0.0.1:4000`:
+
+```bash
+ssh -i <key.pem> -L 4000:127.0.0.1:4000 ec2-user@<ec2-host>
+```
+
+Check logs with `sudo journalctl -fu scbe-cv` or `sudo journalctl -fu scbe-node`; restart a service with `sudo systemctl restart scbe-cv` or `sudo systemctl restart scbe-node`. After frontend changes, rebuild with `cd code/frontend && npm ci && npm run build`; restart Node after backend changes and CV after Python changes. OCR models may download on first use.
+
 ## Reset local test data
 
 **Destructive:** stop the Node backend first, then run `node code/quick_sample.js` from the repository root. It clears SQLite table records and files under `code/data/generated/` and `code/data/uploaded/`, then creates `test_student_one` and `test_faculty_one`, each with a password equal to its ID. Examination format files under `code/data/examinations/` are not cleared by this script.
