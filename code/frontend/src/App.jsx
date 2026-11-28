@@ -16,6 +16,7 @@ import {
   FacultyExaminationDetail,
   FacultyExaminations,
   FacultyHistory,
+  FacultyQuizMapping,
   FacultyQuizReview,
   FacultySheets,
   FacultyUpload,
@@ -146,6 +147,7 @@ export default function App() {
         }
       />
       <Route path="/faculty/quiz-review/:sheetId" element={<ProtectedRoute user={user} role="faculty"><FacultyQuizReview user={user} onLogout={() => setUser(null)} /></ProtectedRoute>} />
+      <Route path="/faculty/quiz-mapping/:sheetId" element={<ProtectedRoute user={user} role="faculty"><FacultyQuizMapping user={user} onLogout={() => setUser(null)} /></ProtectedRoute>} />
       <Route
         path="/faculty/upload"
         element={
