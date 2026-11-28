@@ -94,7 +94,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=$SERVICE_USER
-WorkingDirectory="$CODE_DIR/cv"
+WorkingDirectory=$CODE_DIR/cv
 Environment="HOME=$HOME"
 ExecStart="$CODE_DIR/cv/.venv/bin/gunicorn" --bind 127.0.0.1:5000 --workers 1 --threads 2 --timeout 900 app:app
 Restart=on-failure
@@ -114,7 +114,7 @@ Wants=scbe-cv.service
 [Service]
 Type=simple
 User=$SERVICE_USER
-WorkingDirectory="$CODE_DIR/backend"
+WorkingDirectory=$CODE_DIR/backend
 Environment="NODE_ENV=production" "HOST=127.0.0.1" "PORT=4000" "CV_BASE_URL=http://127.0.0.1:5000"
 ExecStart="$NODE_DIR/bin/node" "$CODE_DIR/backend/server.js"
 Restart=on-failure
