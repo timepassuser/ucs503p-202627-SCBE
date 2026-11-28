@@ -1,0 +1,40 @@
+# Tutorial: Process and review a quiz sheet
+
+This tutorial walks through a local faculty and student workflow using a supported quiz layout. Use test data only: the current prototype does not provide production-grade authentication or access control.
+
+## 1. Start the services
+
+Follow the [getting started guide](getting-started.md) to install dependencies and start the CV service, Node backend, and React frontend. Open `http://localhost:5173`. PaddleOCR may download models on its first run.
+
+Register a faculty account and a student account. For automatic assignment, the student account ID must match the roll number printed on the sheet. Alternatively, use the local test accounts described in the getting started guide and assign sheets manually when their IDs do not match.
+
+## 2. Configure an examination
+
+As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, and configure its printed OCR set code and template. Save the examination format.
+
+The supplied `original_sheet` layout takes one image. `template2_set_a` and `template2_set_b` each take a front and a back image in that order. A bundled course-wide fallback also exists for UCS856, 2025–26, ODD; because it does not identify a specific examination, a sheet using it may need an examination assigned separately.
+
+## 3. Upload and process
+
+Open **Upload / Process** and select **Quiz images**. Choose the session and semester; specify the quiz number if needed to distinguish mappings. The CV service reads the course and set from the first page.
+
+For one-page layouts, select one or more images to process as separate booklets. For a two-page layout, choose exactly two images, front followed by back. The system creates a PDF per booklet and applies the matching OCR template. If no mapping matches, processing stops and the page offers a link to configure a mapping or select a template manually. A batch also stops if a later sheet differs from the first detected course or template; unprocessed images must be submitted again.
+
+## 4. Review and assign
+
+If an answer is invalid, below 0.55 confidence, or flagged by a template, the review page shows the answer crop and asks faculty to select A, B, C, or D. Review all flagged answers; a confident prediction can still be wrong, so inspect the other answers too. If no student was matched confidently, select the correct student on the same page. The sheet viewer is available for inspection.
+
+## 5. Evaluate and publish
+
+Open **Answer Sheet Management** and use **Open viewer** on the sheet. Add annotations or question marks, then select **Save Evaluation**. Assign an examination if the sheet does not have one, and publish the sheet when it is ready. Once all flagged OCR answers are reviewed, the sheets page offers a JSONL download of the recognized options.
+
+## 6. Inspect and submit a complaint
+
+Sign in as the assigned student and open the published sheet. To raise a concern, add annotations in the viewer and submit a complaint with a title and description. Sign in as faculty to inspect the complaint and annotated copy, then update its status and optionally provide a response. The student can view the complaint and response under **Submitted Complaints**.
+
+## Troubleshooting
+
+- **CV service unavailable or PaddleOCR missing:** restart CV using `code/cv/.venv/bin/python` from the correct environment; see [getting started](getting-started.md).
+- **No matching template:** verify the selected session, semester, optional quiz number, printed set code, and examination mapping. Course detection depends on the image header.
+- **Student not assigned:** verify the printed roll number and student ID, or assign the sheet manually.
+- **OCR or PDF display looks wrong:** inspect the original image and sheet in the viewer and review the results manually. The prototype needs further end-to-end validation.
