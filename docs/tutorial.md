@@ -18,7 +18,7 @@ The supplied `original_sheet` layout takes one image. `template2_set_a` and `tem
 
 Open **Upload / Process** and select **Quiz images**. Choose the session and semester; specify the quiz number if needed to distinguish mappings. The CV service reads the course and set from the first page.
 
-For one-page layouts, select one or more images to process as separate booklets. For a two-page layout, choose exactly two images, front followed by back. The system creates a PDF per booklet and applies the matching OCR template. If no mapping matches, processing stops and the page offers a link to configure a mapping or select a template manually. A batch also stops if a later sheet differs from the first detected course or template; unprocessed images must be submitted again.
+For one-page layouts, select one or more images to process as separate booklets. For a two-page layout, choose exactly two images, front followed by back. The system creates a PDF per booklet and applies the matching OCR template. If no mapping matches, processing stops. Select **Create template mapping** on that booklet, check the detected course and set codes, session, semester and quiz number, choose a template, then save. The form creates the course, quiz and set if needed and retries that booklet; existing question formats are preserved. Alternatively, choose a template for a one-time retry. A batch also stops if a later sheet differs from the first detected course or template; unprocessed images must be submitted again.
 
 ## 4. Review and assign
 

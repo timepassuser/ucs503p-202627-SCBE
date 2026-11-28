@@ -861,6 +861,61 @@ export function FacultyQuizReview({ user, onLogout }) {
   </AppShell>;
 }
 
+function QuizTemplateMapping({ user, item, templates, onSaved, onCancel }) {
+  const [courseCode, setCourseCode] = useState(item.result?.metadata?.course_code || "");
+  const [setCode, setSetCode] = useState(item.result?.metadata?.set_code || "");
+  const [session, setSession] = useState(item.session);
+  const [semester, setSemester] = useState(item.semester);
+  const [quizNumber, setQuizNumber] = useState(item.quizNumber || "1");
+  const [templateId, setTemplateId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function saveMapping(event) {
+    event.preventDefault();
+    setError("");
+    const normalizedCourse = courseCode.trim().toUpperCase();
+    const normalizedSet = setCode.trim().toUpperCase();
+    const selectedTemplate = templates.find((template) => template.id === templateId);
+    if (!/^[A-Z0-9_-]{2,32}$/.test(normalizedCourse) || !/^[A-Z0-9]{1,20}$/.test(normalizedSet)) {
+      setError("Enter a valid course code and a set code containing only letters and digits.");
+      return;
+    }
+    if (!Number.isSafeInteger(Number(quizNumber)) || Number(quizNumber) < 1 || !selectedTemplate) {
+      setError("Choose a template and enter a positive quiz number.");
+      return;
+    }
+    if (selectedTemplate.pages !== item.pages.length) {
+      setError(`This template requires ${selectedTemplate.pages} page(s), but this booklet has ${item.pages.length}.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const courses = await api.courses();
+      let course = courses.find((entry) => entry.code.toUpperCase() === normalizedCourse);
+      if (!course) course = await api.createCourse(user.id, { code: normalizedCourse });
+      const exams = await api.exams();
+      let exam = exams.find((entry) => entry.courseId === course.id && entry.title.toLowerCase() === "quiz" && entry.session === session && entry.semester === semester && Number(entry.quizNumber) === Number(quizNumber));
+      if (!exam) exam = await api.createExam(user.id, { courseId: course.id, type: "Quiz", session, semester, quizNumber: Number(quizNumber) });
+      const details = await api.facultyExam(user.id, exam.id);
+      const format = details.format;
+      let target = format.sets.find((set) => (set.ocrSetCode || "").toUpperCase() === normalizedSet);
+      if (!target) {
+        const matchingNames = format.sets.filter((set) => !set.ocrSetCode && [normalizedSet, `SET ${normalizedSet}`].includes(set.name.trim().toUpperCase()));
+        if (matchingNames.length > 1) throw new Error("Several sets have this name. Configure the mapping on the examination page instead.");
+        target = matchingNames[0];
+      }
+      if (target?.ocrTemplate && target.ocrTemplate !== templateId && !window.confirm(`Replace the existing ${target.ocrTemplate} mapping for this set?`)) return;
+      const sets = target ? format.sets.map((set) => set.id === target.id ? { ...set, ocrSetCode: normalizedSet, ocrTemplate: templateId } : set) : [...format.sets, { id: newFormatId("SET"), name: normalizedSet, ocrSetCode: normalizedSet, ocrTemplate: templateId, questions: [] }];
+      await api.saveExamFormat(user.id, exam.id, { ...format, sets });
+      await onSaved({ examId: exam.id, session, semester, quizNumber: String(quizNumber) });
+    } catch (err) { setError(err.message); }
+    finally { setSaving(false); }
+  }
+
+  return <section className="panel pad-20"><div className="page-header"><div><h3 className="section-title compact">Map quiz to OCR template</h3><div className="subtitle">Course, examination, and set are created if they do not exist. Existing questions are preserved.</div></div><button className="btn btn-outline" type="button" disabled={saving} onClick={onCancel}>Cancel</button></div>{error && <div className="error-text">{error}</div>}<form className="stack" onSubmit={saveMapping}><div className="field-grid"><div className="field"><label htmlFor="mapping-course">Course code</label><input id="mapping-course" value={courseCode} onChange={(event) => setCourseCode(event.target.value.toUpperCase())} required /></div><div className="field"><label htmlFor="mapping-session">Session</label><input id="mapping-session" value={session} onChange={(event) => setSession(event.target.value)} placeholder="2025-26" pattern="[0-9]{4}-[0-9]{2}" required /></div><div className="field"><label htmlFor="mapping-semester">Semester</label><select id="mapping-semester" value={semester} onChange={(event) => setSemester(event.target.value)}>{SEMESTERS.map((option) => <option key={option}>{option}</option>)}</select></div><div className="field"><label htmlFor="mapping-quiz">Quiz number</label><input id="mapping-quiz" type="number" min="1" step="1" value={quizNumber} onChange={(event) => setQuizNumber(event.target.value)} required /></div><div className="field"><label htmlFor="mapping-set">Printed set code</label><input id="mapping-set" value={setCode} onChange={(event) => setSetCode(event.target.value.toUpperCase())} required /></div><div className="field"><label htmlFor="mapping-template">Template</label><select id="mapping-template" value={templateId} onChange={(event) => setTemplateId(event.target.value)} required><option value="">Select a template</option>{templates.map((template) => <option key={template.id} value={template.id}>{template.id} ({template.pages} pages)</option>)}</select></div></div><p className="meta">Course and set codes must match the text detected on the sheet for automatic matching.</p><button className="btn btn-primary" type="submit" disabled={saving}>{saving ? "Saving mapping…" : "Save mapping and retry OCR"}</button></form></section>;
+}
+
 export function FacultyUpload({ user, onLogout }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -877,6 +932,7 @@ export function FacultyUpload({ user, onLogout }) {
   const [pagesPerBooklet, setPagesPerBooklet] = useState(1);
   const [batchResults, setBatchResults] = useState(() => location.state?.batchResults || []);
   const [batchTemplate, setBatchTemplate] = useState("");
+  const [mappingIndex, setMappingIndex] = useState(null);
   const [modifyPdfFile, setModifyPdfFile] = useState(null);
   const [modifyImageFile, setModifyImageFile] = useState(null);
   const [sourcePdfName, setSourcePdfName] = useState("");
@@ -999,20 +1055,27 @@ export function FacultyUpload({ user, onLogout }) {
     return api.extractQuiz(user.id, item.sheetId, form);
   }
 
-  async function retryBatchQuiz(index) {
-    const item = batchResults[index];
+  async function retryBatchQuiz(index, replacement = null, template = batchTemplate) {
+    const item = replacement || batchResults[index];
     if (!item?.sheetId) return;
     setBusy(true);
     setProcessing({ message: `Retrying OCR for booklet ${index + 1}…` });
     try {
-      const result = await extractBatchQuiz(item, batchTemplate);
-      const updated = batchResults.map((entry, entryIndex) => entryIndex === index ? { ...entry, examId: result.exam_id || null, result, error: "" } : entry);
+      const result = await extractBatchQuiz(item, template);
+      const updated = batchResults.map((entry, entryIndex) => entryIndex === index ? { ...item, examId: result.exam_id || item.examId || null, result, error: "" } : entry);
       setBatchResults(updated);
       setBatchTemplate("");
       if (result.status === "extracted" && (!result.assignedStudentId || result.questions?.some((question) => question.review_required))) navigate(`/faculty/quiz-review/${item.sheetId}`, { state: { reviewIds: [item.sheetId], batchResults: updated } });
     } catch (err) {
-      setBatchResults((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, error: err.message } : entry));
+      setBatchResults((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...item, error: err.message } : entry));
     } finally { setProcessing(null); setBusy(false); }
+  }
+
+  async function mappingSaved(index, details) {
+    const item = { ...batchResults[index], ...details };
+    setMappingIndex(null);
+    setSuccess("Template mapping saved. Retrying OCR for this booklet.");
+    await retryBatchQuiz(index, item, "");
   }
 
   async function extractQuiz(sheetId, template) {
@@ -1178,7 +1241,8 @@ export function FacultyUpload({ user, onLogout }) {
           </section>
 
           <section className="stack">
-            {batchResults.length > 0 && <div className="panel pad-20"><h3 className="section-title compact">Quiz batch</h3>{batchResults.map((item, index) => <div className="panel-row" key={index}><div className="grow"><strong>Booklet {index + 1}</strong><div className="meta">{item.pages.map((page) => page.name).join(", ")}</div><div>{item.error || (item.result?.status === "template_required" ? item.result.error || "Template mapping required" : item.result?.assignedStudentId ? `Assigned to ${item.result.assignedStudentId}` : "Needs student assignment")}</div>{item.result?.status === "template_required" && <div className="meta">Detected course: {item.result.metadata?.course_code || "unknown"}; set: {item.result.metadata?.set_code || "unknown"}. <Link to={item.examId ? `/faculty/examinations/${item.examId}` : "/faculty/examinations"} target="_blank" rel="noreferrer">Configure mapping</Link></div>}</div>{item.result?.status === "extracted" && (!item.result.assignedStudentId || item.result.questions?.some((question) => question.review_required)) && <button type="button" className="btn btn-outline" onClick={() => navigate(`/faculty/quiz-review/${item.sheetId}`, { state: { reviewIds: [item.sheetId], batchResults } })}>Review / assign</button>}{item.sheetId && <Link className="btn btn-outline" to={`/faculty/sheets/${item.sheetId}/view`} target="_blank" rel="noreferrer">Open viewer</Link>}{item.sheetId && (item.error || item.result?.status === "template_required") && <><select aria-label={`Manual template for booklet ${index + 1}`} value={batchTemplate} onChange={(event) => setBatchTemplate(event.target.value)}><option value="">Use mapped template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.id} ({template.pages} pages)</option>)}</select><button className="btn btn-outline" disabled={busy} onClick={() => retryBatchQuiz(index)}>Retry OCR</button></>}</div>)}<p className="meta">Review uncertain answers on the faculty sheets page.</p></div>}
+            {batchResults.length > 0 && <div className="panel pad-20"><h3 className="section-title compact">Quiz batch</h3>{batchResults.map((item, index) => <div className="panel-row" key={index}><div className="grow"><strong>Booklet {index + 1}</strong><div className="meta">{item.pages.map((page) => page.name).join(", ")}</div><div>{item.error || (item.result?.status === "template_required" ? item.result.error || "Template mapping required" : item.result?.assignedStudentId ? `Assigned to ${item.result.assignedStudentId}` : "Needs student assignment")}</div>{item.result?.status === "template_required" && <div className="meta">Detected course: {item.result.metadata?.course_code || "unknown"}; set: {item.result.metadata?.set_code || "unknown"}. <Link to={item.examId ? `/faculty/examinations/${item.examId}` : "/faculty/examinations"} target="_blank" rel="noreferrer">Configure mapping</Link></div>}</div>{item.result?.status === "template_required" && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setMappingIndex(index)}>Create template mapping</button>}{item.result?.status === "extracted" && (!item.result.assignedStudentId || item.result.questions?.some((question) => question.review_required)) && <button type="button" className="btn btn-outline" onClick={() => navigate(`/faculty/quiz-review/${item.sheetId}`, { state: { reviewIds: [item.sheetId], batchResults } })}>Review / assign</button>}{item.sheetId && <Link className="btn btn-outline" to={`/faculty/sheets/${item.sheetId}/view`} target="_blank" rel="noreferrer">Open viewer</Link>}{item.sheetId && (item.error || item.result?.status === "template_required") && <><select aria-label={`Manual template for booklet ${index + 1}`} value={batchTemplate} onChange={(event) => setBatchTemplate(event.target.value)}><option value="">Use mapped template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.id} ({template.pages} pages)</option>)}</select><button className="btn btn-outline" disabled={busy} onClick={() => retryBatchQuiz(index)}>Retry OCR</button></>}</div>)}<p className="meta">Review uncertain answers on the faculty sheets page.</p></div>}
+            {mappingIndex !== null && batchResults[mappingIndex] && <QuizTemplateMapping key={batchResults[mappingIndex].sheetId} user={user} item={batchResults[mappingIndex]} templates={ocrTemplates || []} onSaved={(details) => mappingSaved(mappingIndex, details)} onCancel={() => setMappingIndex(null)} />}
             <div className="panel pad-20">
               <h3 className="section-title compact">Result</h3>
               {!processResult ? (

@@ -928,7 +928,10 @@ app.post("/api/faculty/:id/sheets/:sheetId/quiz-extract", mixedUpload.fields([{ 
     const exams = db.prepare("SELECT * FROM exams WHERE LOWER(title) = 'quiz' AND session = ? AND semester = ?").all(session, semester).filter((exam) => !quizNumber || String(exam.quizNumber) === quizNumber);
     const mappings = exams.flatMap((exam) => readExaminationFormat(exam.id).sets.filter((set) => set.ocrSetCode && set.ocrTemplate).map((set) => ({ course_code: courseOfExam(exam.id)?.code, set_code: set.ocrSetCode, template: set.ocrTemplate, exam_id: exam.id, quiz_number: exam.quizNumber })));
     const defaults = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).default_mappings || [];
-    mappings.push(...defaults.filter((mapping) => mapping.session === session && mapping.semester === semester && mapping.exam_type.toLowerCase() === "quiz" && (!quizNumber || !mapping.quiz_number || String(mapping.quiz_number) === quizNumber)));
+    mappings.push(...defaults.filter((mapping) => {
+      if (mapping.session !== session || mapping.semester !== semester || mapping.exam_type.toLowerCase() !== "quiz" || (quizNumber && mapping.quiz_number && String(mapping.quiz_number) !== quizNumber)) return false;
+      return !mapping.set_code || !mappings.some((existing) => String(existing.course_code || "").toUpperCase() === String(mapping.course_code || "").toUpperCase() && String(existing.set_code || "").toUpperCase() === String(mapping.set_code).toUpperCase());
+    }));
     const form = new FormData();
     form.append("mappings", JSON.stringify(mappings));
     if (req.body.expectedCourse) form.append("expected_course", req.body.expectedCourse);

@@ -14,7 +14,7 @@ Open `http://localhost:5173`. Vite proxies `/api` and `/files` to Node at `http:
 
 - **Courses**: create courses and manage relevant-course tags.
 - **Examinations**: add examinations, sets, question formats, and quiz OCR set-to-template mappings.
-- **Upload / Process**: videos are for longer booklets; images are for quizzes. Quiz course and set codes are read from the image. One-page quizzes can be batched; two-page quizzes require one ordered front/back pair.
+- **Upload / Process**: videos are for longer booklets; images are for quizzes. Quiz course and set codes are read from the image. One-page quizzes can be batched; two-page quizzes require one ordered front/back pair. If matching fails, create a course/session/semester/quiz/set-to-template mapping directly from the booklet result and retry OCR.
 - **Quiz review**: review uncertain OCR answers and assign unmatched students. OCR results should be checked even when confidence is high.
 - **Sheets**: open assigned or unassigned PDFs, add annotations and marks, save evaluations, publish sheets, and download reviewed quiz answers as JSONL.
 - **Complaints**: review student messages and their annotated PDF copies, then update status and optionally respond.
