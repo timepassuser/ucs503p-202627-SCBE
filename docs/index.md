@@ -30,7 +30,7 @@ The platform is not intended to replace teachers or automatically evaluate handw
 - Faculty review uncertain answers, assign unmatched sheets, annotate and mark PDFs, and publish evaluated sheets.
 - Students view published sheets and submit complaints with annotated copies; faculty can review and respond.
 
-OCR is not authoritative: faculty must review uncertain and potentially incorrect results. PDF viewing, annotations, and OCR need continued testing on representative documents. This prototype lacks production-grade authentication and access control and must not be deployed publicly with real student data.
+OCR is not authoritative: faculty must review uncertain and potentially incorrect results. PDF viewing, annotations, and OCR need continued testing on representative documents. The prototype uses server-side sessions and access checks, but institutional identity verification and HTTPS are still required before public use with real student data.
 
 ## Documentation
 

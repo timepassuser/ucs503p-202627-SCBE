@@ -1,6 +1,6 @@
 # Tutorial: Process and review a quiz sheet
 
-This tutorial walks through a local faculty and student workflow using a supported quiz layout. Use test data only: the current prototype does not provide production-grade authentication or access control.
+This tutorial walks through a local faculty and student workflow using a supported quiz layout. Use test data only: institutional identities are not verified, and the current HTTP deployment does not protect data in transit.
 
 ## 1. Start the services
 

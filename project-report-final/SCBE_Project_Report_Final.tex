@@ -10,6 +10,8 @@
 \usepackage{longtable}
 \usepackage{xcolor}
 \usepackage{ragged2e}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
 \emergencystretch=2em
 
 \makeatletter \newcommand{\BvrSetLabInstructor}[1]{%
@@ -100,8 +102,9 @@ The project has the following objectives:
 \end{itemize}
 The current system is a prototype. Its supported quiz templates are specific
 to their layouts, and no universal page segmentation or free-form answer
-grading is claimed. Production-grade authentication, authorization, and
-confidential handling require additional work.
+grading is claimed. The system uses server-side sessions and role and
+ownership checks; institutional identity verification and secure deployment
+remain necessary before handling sensitive records.
 
 \section{System Architecture}
 The system has three cooperating components. The React frontend provides
@@ -109,6 +112,27 @@ faculty and student interfaces and an EmbedPDF-based PDF viewer. The Node.js
 and Express backend receives requests, stores application records in SQLite,
 and forwards image-processing work to the Python service. The Python service
 uses OpenCV, Pillow, PyPDF2, and PaddleOCR for document processing.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  block/.style={draw, rounded corners, align=center, minimum height=1.1cm,
+    text width=3.5cm, fill=blue!6},
+  store/.style={draw, rounded corners, align=center, minimum height=0.9cm,
+    text width=3.5cm, fill=green!8},
+  flow/.style={-{Latex[length=2mm]}, thick}, node distance=1.15cm and 1.2cm]
+  \node[block] (frontend) {\textbf{React frontend}\\Faculty / student UI\\EmbedPDF viewer};
+  \node[block, right=of frontend] (backend) {\textbf{Node.js backend}\\API, sessions, workflow};
+  \node[block, below=of backend] (cv) {\textbf{Python CV service}\\OpenCV and PaddleOCR};
+  \node[store, below=of frontend] (storage) {\textbf{SQLite and files}\\Records and PDFs};
+  \draw[flow] (frontend) -- node[above, font=\small] {HTTP} (backend);
+  \draw[flow] (backend) -- node[right, font=\small] {processing} (cv);
+  \draw[flow] (backend) -- (storage);
+  \draw[flow] (cv) -- (storage);
+\end{tikzpicture}
+\caption{SCBE service architecture and storage}
+\label{fig:architecture}
+\end{figure}
 
 \begin{table}[ht]
 \centering
@@ -140,6 +164,24 @@ sharpest candidate is selected for the page. Selected frames are assembled
 into a PDF without automatic page cropping. The service can also assemble
 ordered images into PDFs and add, replace, or delete PDF pages.
 
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  block/.style={draw, rounded corners, align=center, minimum height=0.85cm,
+    text width=3.6cm, fill=blue!6},
+  flow/.style={-{Latex[length=2mm]}, thick}, node distance=0.65cm and 0.9cm]
+  \node[block] (video) {Faculty video upload};
+  \node[block, right=of video] (frames) {Sample frames and\\detect page flips};
+  \node[block, below=of frames] (sharp) {Select the sharpest\\stable frame per page};
+  \node[block, left=of sharp] (pdf) {Assemble ordered\\frames into a PDF};
+  \draw[flow] (video) -- (frames);
+  \draw[flow] (frames) -- (sharp);
+  \draw[flow] (sharp) -- (pdf);
+\end{tikzpicture}
+\caption{Video booklet processing pipeline}
+\label{fig:video-pipeline}
+\end{figure}
+
 \subsection{Quiz templates and OCR}
 The quiz pipeline uses three registered layouts: a single-page response table
 and two two-page answer-box layouts with different page-break rules. Each
@@ -158,6 +200,29 @@ and choose the intended option. These checks do not guarantee that every
 unflagged prediction is correct. Student auto-assignment additionally depends
 on a detected course, a sufficiently confident roll number, and a matching
 student account; unmatched sheets can be assigned manually.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  block/.style={draw, rounded corners, align=center, minimum height=0.85cm,
+    text width=3.65cm, fill=blue!6},
+  review/.style={block, fill=orange!12},
+  flow/.style={-{Latex[length=2mm]}, thick}, node distance=0.65cm and 0.9cm]
+  \node[block] (images) {Quiz image(s)\\and session details};
+  \node[block, right=of images] (header) {Header OCR: course,\\set and roll number};
+  \node[review, below=of header] (mapping) {Match template and\\saved set format};
+  \node[block, left=of mapping] (answers) {Extract answer crops\\and recognize options};
+  \node[review, below=of answers] (review) {Faculty review and\\student assignment};
+  \node[block, right=of review] (result) {Quiz PDF and answers;\\optional key-based grading};
+  \draw[flow] (images) -- (header);
+  \draw[flow] (header) -- (mapping);
+  \draw[flow] (mapping) -- (answers);
+  \draw[flow] (answers) -- (review);
+  \draw[flow] (review) -- (result);
+\end{tikzpicture}
+\caption{Quiz OCR and human-review workflow}
+\label{fig:quiz-pipeline}
+\end{figure}
 
 \subsection{Faculty and student workflows}
 Faculty can maintain course tags, examination metadata, sets, and question
@@ -240,8 +305,8 @@ The repository includes an Amazon Linux EC2 setup script and a GitHub Actions
 deployment workflow. The setup installs the application dependencies, builds
 the frontend, and configures Node and CV services. The workflow can update
 affected components after a push when SSH access and repository secrets have
-been configured. The deployment scripts do not constitute a substitute for
-authentication, transport security, backups, or operational monitoring.
+been configured. The deployment scripts do not provide transport security,
+backups, or operational monitoring on their own.
 Application data should be backed up and handled according to institutional
 requirements; local reset utilities are destructive and are only for test data.
 
@@ -251,9 +316,9 @@ review workflow. The use of actual university quiz sheets changes the primary
 evaluation from an access-time-only target to a measurable assessment of the
 quiz-processing pipeline on real material. Further work includes collecting
 and reporting verified measurements, improving difficult captures and
-recognition, evaluating complete student and faculty workflows, and adding
-secure authentication, authorization, transport, and storage before any
-deployment involving sensitive records.
+recognition, evaluating complete student and faculty workflows, verifying
+institutional identities, and strengthening transport and storage before
+any deployment involving sensitive records.
 
 \section*{Project Resources}
 \begin{itemize}[leftmargin=0.7cm]

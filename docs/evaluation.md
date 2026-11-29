@@ -16,4 +16,4 @@ Evaluate each supported layout separately and include realistic differences in c
 
 ## Privacy and interpretation
 
-University sheets can contain student identifiers and answers. Use them only with appropriate authorization, minimize access, and avoid publishing identifiable images or ground truth. The current system is a prototype and does not provide production-grade access control. OCR confidence is not a guarantee of correctness, so manual inspection remains important even above the review threshold.
+University sheets can contain student identifiers and answers. Use them only with appropriate authorization, minimize access, and avoid publishing identifiable images or ground truth. The prototype has session-based access checks, but institutional identity verification and HTTPS remain necessary for sensitive records. OCR confidence is not a guarantee of correctness, so manual inspection remains important even above the review threshold.
