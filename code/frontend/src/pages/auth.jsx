@@ -110,6 +110,7 @@ export function LoginPage({ onLogin }) {
             New here? <Link to="/register">Create an account</Link>
           </p>
           <p className="auth-foot"><a href="/api/openapi.json" target="_blank" rel="noreferrer">OpenAPI specification</a></p>
+          <p className="auth-foot"><a href="https://timepassuser.github.io/ucs503p-202627-SCBE/" target="_blank" rel="noreferrer">Project documentation</a></p>
         </div>
       </div>
     </div>

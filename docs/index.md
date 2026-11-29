@@ -25,6 +25,8 @@ The platform is not intended to replace teachers or automatically evaluate handw
 
 ## Current Prototype
 
+[Open the SCBE deployment](http://3.104.243.16) (HTTP; use test data only).
+
 - Faculty create courses, examinations, sets, question formats, and quiz template mappings.
 - Video uploads produce PDFs from stable, sharp frames. Quiz image uploads use registered OCR templates to extract roll numbers and proposed A/B/C/D answers.
 - Faculty review uncertain answers, assign unmatched sheets, annotate and mark PDFs, and publish evaluated sheets.
