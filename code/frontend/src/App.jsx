@@ -14,6 +14,7 @@ import {
   FacultyCourses,
   FacultyDashboard,
   FacultyExaminationDetail,
+  FacultyQuizAnswerKey,
   FacultyExaminations,
   FacultyHistory,
   FacultyQuizMapping,
@@ -180,6 +181,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/faculty/examinations/:examId/sets/:setId/answer-key" element={<ProtectedRoute user={user} role="faculty"><FacultyQuizAnswerKey user={user} onLogout={() => setUser(null)} /></ProtectedRoute>} />
       <Route
         path="/faculty/complaints"
         element={

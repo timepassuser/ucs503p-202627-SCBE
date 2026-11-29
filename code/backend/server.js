@@ -6,6 +6,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
+import { calculateQuizEvaluation } from "./quiz-evaluation.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CODE_DIR = path.resolve(__dirname, "..");
@@ -346,16 +347,29 @@ function sheetSummary(row) {
   const exam = row.examId ? db.prepare("SELECT * FROM exams WHERE id = ?").get(row.examId) || null : null;
   const course = exam ? courseOfExam(exam.id) : null;
   const evaluations = JSON.parse(row.evaluations || "[]");
+  const quizRow = db.prepare("SELECT result FROM quiz_extractions WHERE sheetId = ?").get(row.id);
+  let quiz = null;
+  let quizEvaluation = null;
+  if (quizRow) {
+    const result = JSON.parse(quizRow.result);
+    quiz = { questions: (result.questions || []).map((question) => ({ questionNumber: String(question.question_number), option: question.option || null, reviewRequired: Boolean(question.review_required) })) };
+    try {
+      const calculated = calculateQuizEvaluation({ ...exam, courseCode: course?.code }, readExaminationFormat(row.examId), result);
+      if (result.evaluation?.signature === calculated.signature) quizEvaluation = calculated;
+    } catch {}
+    if (quizEvaluation) quiz = { ...quiz, evaluation: { setName: quizEvaluation.setName, questions: quizEvaluation.questions, total: quizEvaluation.total, max: quizEvaluation.max } };
+  }
   const student = row.studentId ? db.prepare("SELECT * FROM users WHERE id = ?").get(row.studentId) || null : null;
   return {
     ...row,
     published: Boolean(row.published),
     evaluations,
-    totals: totalsFromEvaluations(evaluations),
+    totals: quizEvaluation ? { current: quizEvaluation.total, original: quizEvaluation.total, max: quizEvaluation.max } : totalsFromEvaluations(evaluations),
     exam,
     course,
     studentName: student?.name || null,
-    hasQuizExtraction: Boolean(db.prepare("SELECT 1 FROM quiz_extractions WHERE sheetId = ?").get(row.id)),
+    hasQuizExtraction: Boolean(quizRow),
+    quiz,
   };
 }
 
@@ -388,6 +402,28 @@ function readExaminationFormat(examId) {
   } catch {
     return defaultExaminationFormat(examId);
   }
+}
+
+function validateAnswerKey(set, key) {
+  const isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
+  if (!set.questions.length) throw new Error("Add questions to the set before saving an answer key");
+  if (!isObject(key)) throw new Error("Answer key must be a JSON object keyed by question number");
+  const validateEntries = (entries, answers, label) => {
+    if (!isObject(answers)) throw new Error(`${label} must be an object`);
+    const names = entries.map((entry) => String(entry.number ?? entry.label));
+    if (new Set(names).size !== names.length) throw new Error(`${label} contains duplicate question or subpart labels`);
+    if (Object.keys(answers).length !== names.length || names.some((name) => !Object.hasOwn(answers, name))) throw new Error(`${label} must contain exactly the questions or subparts in the saved format`);
+    entries.forEach((entry, index) => {
+      const value = answers[names[index]];
+      const subparts = entry.subparts || [];
+      if (subparts.length) return validateEntries(subparts, value, `${label} ${names[index]}`);
+      if (entry.type === "multipart") throw new Error(`${label} ${names[index]} needs subparts`);
+      if (entry.type === "mcq_single" && (typeof value !== "string" || !/^[ABCD]$/i.test(value))) throw new Error(`${label} ${names[index]} must be A, B, C or D`);
+      if (entry.type === "true_false" && typeof value !== "boolean") throw new Error(`${label} ${names[index]} must be true or false`);
+      if (["text", "fill_blank"].includes(entry.type) && (typeof value !== "string" || !value.trim())) throw new Error(`${label} ${names[index]} must be a non-empty string`);
+    });
+  };
+  validateEntries(set.questions, key, "Answer key");
 }
 
 function validateExaminationFormat(examId, format) {
@@ -427,6 +463,7 @@ function validateExaminationFormat(examId, format) {
         throw new Error(`Subpart marks cannot exceed the total marks for question ${question.number}`);
       }
     }
+    if (set.answerKey != null) validateAnswerKey(set, set.answerKey);
   }
   return { schemaVersion: 1, examId, sets: format.sets };
 }
@@ -528,8 +565,8 @@ app.post("/api/auth/register", (req, res) => {
     if (!id || !name || !role || !password) {
       return res.status(400).json({ error: "id, name, role and password are required" });
     }
-    if (!["student", "faculty", "admin"].includes(role)) {
-      return res.status(400).json({ error: "role must be student, faculty or admin" });
+    if (!["student", "faculty"].includes(role)) {
+      return res.status(400).json({ error: "role must be student or faculty" });
     }
     const existing = db.prepare("SELECT id FROM users WHERE id = ?").get(id);
     if (existing) {
@@ -729,9 +766,49 @@ app.put("/api/faculty/:id/exams/:examId/format", (req, res) => {
     if (!faculty) return;
     const exam = db.prepare("SELECT id FROM exams WHERE id = ?").get(req.params.examId);
     if (!exam) return res.status(404).json({ error: "Examination not found" });
+    const existing = readExaminationFormat(exam.id);
+    for (const set of req.body?.sets || []) {
+      const previous = existing.sets.find((item) => item.id === set.id);
+      if (previous?.answerKey != null) set.answerKey = previous.answerKey;
+      else delete set.answerKey;
+    }
     res.json(writeExaminationFormat(exam.id, req.body));
   } catch (error) {
     res.status(400).json({ error: error.message || "Invalid examination format" });
+  }
+});
+
+app.put("/api/faculty/:id/exams/:examId/sets/:setId/answer-key", (req, res) => {
+  try {
+    if (!requireUser(req.params.id, "faculty", res)) return;
+    const exam = db.prepare("SELECT id, title FROM exams WHERE id = ?").get(req.params.examId);
+    if (!exam) return res.status(404).json({ error: "Examination not found" });
+    if (exam.title !== "Quiz") return res.status(400).json({ error: "Answer keys are only supported for quizzes" });
+    const format = readExaminationFormat(exam.id);
+    const set = format.sets.find((item) => item.id === req.params.setId);
+    if (!set) return res.status(404).json({ error: "Set not found; save its format first" });
+    validateAnswerKey(set, req.body?.answerKey);
+    set.answerKey = req.body.answerKey;
+    writeExaminationFormat(exam.id, format);
+    res.json({ answerKey: set.answerKey });
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Invalid answer key" });
+  }
+});
+
+app.delete("/api/faculty/:id/exams/:examId/sets/:setId/answer-key", (req, res) => {
+  try {
+    if (!requireUser(req.params.id, "faculty", res)) return;
+    const exam = db.prepare("SELECT id FROM exams WHERE id = ?").get(req.params.examId);
+    if (!exam) return res.status(404).json({ error: "Examination not found" });
+    const format = readExaminationFormat(exam.id);
+    const set = format.sets.find((item) => item.id === req.params.setId);
+    if (!set) return res.status(404).json({ error: "Set not found" });
+    delete set.answerKey;
+    writeExaminationFormat(exam.id, format);
+    res.status(204).end();
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Could not remove answer key" });
   }
 });
 
@@ -757,6 +834,7 @@ app.get("/api/sheets/:sheetId", (req, res) => {
   const requesterId = req.query.userId;
   const requester = requesterId ? db.prepare("SELECT * FROM users WHERE id = ?").get(requesterId) : null;
   const isFacultyRequest = requester?.role === "faculty";
+  if (!isFacultyRequest && (!requester || requester.role !== "student" || row.studentId !== requester.id)) return res.status(403).json({ error: "You cannot view this sheet" });
   if (!row.published && !isFacultyRequest) {
     return res.status(403).json({ error: "This sheet is not published yet" });
   }
@@ -804,7 +882,7 @@ app.get("/api/students/:id/dashboard", (req, res) => {
 app.get("/api/students/:id/sheets", (req, res) => {
   const student = requireUser(req.params.id, "student", res);
   if (!student) return;
-  const sheets = db.prepare("SELECT * FROM sheets WHERE studentId = ? ORDER BY createdAt DESC").all(req.params.id).map(sheetSummary);
+  const sheets = db.prepare("SELECT * FROM sheets WHERE studentId = ? AND published = 1 ORDER BY createdAt DESC").all(req.params.id).map(sheetSummary);
   res.json(sheets);
 });
 
@@ -960,6 +1038,24 @@ app.get("/api/faculty/:id/sheets/:sheetId/quiz", (req, res) => {
   const row = db.prepare("SELECT quiz_extractions.result FROM quiz_extractions JOIN sheets ON sheets.id = quiz_extractions.sheetId WHERE sheets.id = ? AND sheets.uploadedBy = ?").get(req.params.sheetId, req.params.id);
   if (!row) return res.status(404).json({ error: "Quiz extraction not found" });
   res.json(JSON.parse(row.result));
+});
+
+app.post("/api/faculty/:id/sheets/:sheetId/quiz/evaluate", (req, res) => {
+  try {
+    if (!requireUser(req.params.id, "faculty", res)) return;
+    const sheet = db.prepare("SELECT * FROM sheets WHERE id = ? AND uploadedBy = ?").get(req.params.sheetId, req.params.id);
+    if (!sheet) return res.status(404).json({ error: "Sheet not found" });
+    const row = db.prepare("SELECT result FROM quiz_extractions WHERE sheetId = ?").get(sheet.id);
+    if (!row) return res.status(404).json({ error: "Quiz extraction not found" });
+    const exam = sheet.examId ? db.prepare("SELECT * FROM exams WHERE id = ?").get(sheet.examId) : null;
+    const result = JSON.parse(row.result);
+    const evaluation = calculateQuizEvaluation({ ...exam, courseCode: exam ? courseOfExam(exam.id)?.code : null }, exam ? readExaminationFormat(exam.id) : { sets: [] }, result);
+    result.evaluation = { signature: evaluation.signature };
+    db.prepare("UPDATE quiz_extractions SET result = ? WHERE sheetId = ?").run(JSON.stringify(result), sheet.id);
+    res.json(sheetSummary(sheet));
+  } catch (error) {
+    res.status(400).json({ error: error.message || "Could not evaluate quiz" });
+  }
 });
 
 app.put("/api/faculty/:id/sheets/:sheetId/quiz", (req, res) => {
@@ -1219,6 +1315,12 @@ app.post("/api/faculty/:id/sheets/:sheetId/reset-to-original", (req, res) => {
       sheet.originalFileUrl,
       sheet.id
     );
+    const quizRow = db.prepare("SELECT result FROM quiz_extractions WHERE sheetId = ?").get(sheet.id);
+    if (quizRow) {
+      const result = JSON.parse(quizRow.result);
+      delete result.evaluation;
+      db.prepare("UPDATE quiz_extractions SET result = ? WHERE sheetId = ?").run(JSON.stringify(result), sheet.id);
+    }
     res.json(sheetSummary(db.prepare("SELECT * FROM sheets WHERE id = ?").get(sheet.id)));
   } catch (error) {
     handleDbError(res, error);

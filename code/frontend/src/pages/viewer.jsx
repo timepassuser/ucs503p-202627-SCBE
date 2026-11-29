@@ -150,6 +150,9 @@ function ViewerFrame({
   const [savingEvaluation, setSavingEvaluation] = useState(false);
   const [evaluationMessage, setEvaluationMessage] = useState("");
   const [evaluationError, setEvaluationError] = useState("");
+  const [quiz, setQuiz] = useState(sheet.quiz || null);
+  const [quizError, setQuizError] = useState("");
+  const [gradingQuiz, setGradingQuiz] = useState(false);
   const [markDialogOpen, setMarkDialogOpen] = useState(false);
   const [markQuestionNo, setMarkQuestionNo] = useState("");
   const [markPart, setMarkPart] = useState("");
@@ -167,6 +170,21 @@ function ViewerFrame({
   // Track stamp IDs synchronously so duplicate events cannot create duplicate
   // companion FreeText labels.
   const processedMarkerIdsRef = useRef(new Set());
+
+  useEffect(() => { setQuiz(sheet.quiz || null); }, [sheet.id, sheet.quiz]);
+
+  async function evaluateQuiz() {
+    setQuizError("");
+    setGradingQuiz(true);
+    try {
+      const updated = await api.evaluateQuiz(user.id, sheet.id);
+      setQuiz(updated.quiz);
+    } catch (error) {
+      setQuizError(error.message || "Unable to evaluate quiz.");
+    } finally {
+      setGradingQuiz(false);
+    }
+  }
 
   // EmbedPDF's event subscription returns an unsubscribe function. Keep only
   // one listener per viewer instance and release it when this component exits.
@@ -573,6 +591,22 @@ function ViewerFrame({
       </div>
 
       <div className="viewer-shell">
+        {quiz && (
+          <section className="panel pad-20" style={{ margin: 12 }}>
+            <div className="page-header">
+              <div><h3 className="section-title compact">Quiz answers</h3><div className="subtitle">{quiz.evaluation ? `${quiz.evaluation.setName} · Score: ${quiz.evaluation.total}/${quiz.evaluation.max}` : "Not automatically evaluated"}</div></div>
+              {user.role === "faculty" && allowEvaluationSave && <button className="btn btn-primary" type="button" disabled={gradingQuiz} onClick={evaluateQuiz}>{gradingQuiz ? "Evaluating…" : "Evaluate automatically"}</button>}
+            </div>
+            {quizError && <div className="error-text">{quizError}</div>}
+            {user.role === "faculty" && <p className="meta">Review uncertain answers before grading. Automatic grading requires the detected set and OCR question numbers to match the saved quiz format and answer key.</p>}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              {quiz.questions.map((answer, index) => {
+                const grade = quiz.evaluation?.questions.find((item) => item.questionNumber === answer.questionNumber);
+                return <div key={`${answer.questionNumber}-${index}`} style={{ border: "1px solid #cbd5e1", borderRadius: 8, padding: "10px 14px", minWidth: 105, background: grade ? grade.correct ? "#dcfce7" : "#fee2e2" : "#f8fafc", color: "#172033" }}><strong>Q{answer.questionNumber}</strong><div>{answer.option || "—"} {grade ? grade.correct ? "✅" : "❌" : answer.reviewRequired ? "Review needed" : ""}</div>{grade && <div>{grade.marks}/{grade.max} marks</div>}</div>;
+              })}
+            </div>
+          </section>
+        )}
         {complaintContext && (
           <div
             className="complaint-summary panel pad-20"

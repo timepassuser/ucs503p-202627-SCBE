@@ -613,6 +613,34 @@ function questionTypeLabel(type) {
   }[type] || type;
 }
 
+function answerKeyTemplate(entries) {
+  return Object.fromEntries(entries.map((entry) => [String(entry.number ?? entry.label), entry.subparts?.length ? answerKeyTemplate(entry.subparts) : entry.type === "true_false" ? false : ""]));
+}
+
+function QuizSetAnswerKey({ user, examId, set, onUpdate }) {
+  const [text, setText] = useState(() => JSON.stringify(set.answerKey || answerKeyTemplate(set.questions), null, 2));
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(event) {
+    event.preventDefault(); setError(""); setMessage(""); setBusy(true);
+    try {
+      const answerKey = JSON.parse(text);
+      await api.saveAnswerKey(user.id, examId, set.id, answerKey);
+      onUpdate(answerKey);
+      setMessage("Answer key saved.");
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!window.confirm("Remove this set's saved answer key?")) return;
+    setError(""); setBusy(true);
+    try { await api.deleteAnswerKey(user.id, examId, set.id); onUpdate(null); setText(JSON.stringify(answerKeyTemplate(set.questions), null, 2)); setMessage("Answer key removed."); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  const allMcq = set.questions.length > 0 && set.questions.every((question) => question.type === "mcq_single" && !question.subparts?.length);
+  return <section className="panel pad-20" style={{ marginTop: 16 }}><h4>Answer key</h4><p className="meta">Based on the saved set format. Use A–D for MCQs, true or false for true/false questions, and strings for text answers. Subparts are nested objects. Save format changes first.</p><form className="stack" onSubmit={save}><label htmlFor={`key-${set.id}`}>Answer key JSON</label><textarea id={`key-${set.id}`} rows={Math.max(5, Math.min(16, set.questions.length + 2))} value={text} onChange={(event) => setText(event.target.value)} /><div className="row-actions"><button className="btn btn-primary" disabled={busy} type="submit">Save answer key</button>{allMcq && <Link className="btn btn-outline" to={`/faculty/examinations/${encodeURIComponent(examId)}/sets/${encodeURIComponent(set.id)}/answer-key`}>Select MCQ answers</Link>}{set.answerKey && <button className="btn btn-outline" type="button" disabled={busy} onClick={remove}>Remove answer key</button>}</div></form>{error && <div className="error-text">{error}</div>}{message && <div className="success-text">{message}</div>}</section>;
+}
+
 export function FacultyExaminationDetail({ user, onLogout }) {
   const { examId } = useParams();
   const navigate = useNavigate();
@@ -624,6 +652,7 @@ export function FacultyExaminationDetail({ user, onLogout }) {
   const sessionOptions = academicSessionOptions();
   const [metadata, setMetadata] = useState(null);
   const [format, setFormat] = useState(null);
+  const [savedFormat, setSavedFormat] = useState(null);
   const [setName, setSetName] = useState("");
   const [copyCourse, setCopyCourse] = useState("");
   const [copyExam, setCopyExam] = useState("");
@@ -637,6 +666,7 @@ export function FacultyExaminationDetail({ user, onLogout }) {
     if (!data) return;
     setMetadata({ courseId: data.courseId, type: data.title, session: data.session, semester: data.semester || "ODD", quizNumber: data.quizNumber || "" });
     setFormat(data.format || { schemaVersion: 1, examId: data.id, sets: [] });
+    setSavedFormat(data.format || { schemaVersion: 1, examId: data.id, sets: [] });
   }, [data]);
 
   useEffect(() => {
@@ -679,7 +709,9 @@ export function FacultyExaminationDetail({ user, onLogout }) {
       return;
     }
     try {
-      await api.saveExamFormat(user.id, examId, format);
+      const saved = await api.saveExamFormat(user.id, examId, format);
+      setFormat(saved);
+      setSavedFormat(saved);
       setMessage("Sets and question format saved.");
     } catch (err) {
       setFormError(err.message);
@@ -783,12 +815,33 @@ export function FacultyExaminationDetail({ user, onLogout }) {
             );
           })}
           <button className="btn btn-outline format-add-question" type="button" onClick={() => updateSet(set.id, (current) => ({ ...current, questions: [...current.questions, newQuestion(current.questions.length + 1)] }))}>Add question</button>
+          {data.title === "Quiz" && (savedFormat?.sets.find((item) => item.id === set.id) ? <QuizSetAnswerKey key={`${set.id}-${JSON.stringify(savedFormat.sets.find((item) => item.id === set.id)?.questions)}`} user={user} examId={examId} set={savedFormat.sets.find((item) => item.id === set.id)} onUpdate={(answerKey) => { setSavedFormat((current) => ({ ...current, sets: current.sets.map((item) => item.id === set.id ? { ...item, answerKey } : item) })); updateSet(set.id, (current) => ({ ...current, answerKey })); }} /> : <p className="meta">Save the set and its format before adding an answer key.</p>)}
           </div>
         </details>
       ))}
       {format.sets.length > 0 && <button className="btn btn-primary" type="button" style={{ marginTop: 16 }} onClick={saveFormat}>Save sets and format</button>}
     </AppShell>
   );
+}
+
+export function FacultyQuizAnswerKey({ user, onLogout }) {
+  const { examId, setId } = useParams();
+  const navigate = useNavigate();
+  const { data, error } = useResource(() => api.facultyExam(user.id, examId), [user.id, examId]);
+  const [answers, setAnswers] = useState({});
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = data?.format?.sets?.find((item) => item.id === setId);
+  useEffect(() => { if (set) setAnswers(set.answerKey || {}); }, [data, setId]);
+  async function save(event) {
+    event.preventDefault(); setFormError(""); setBusy(true);
+    try { await api.saveAnswerKey(user.id, examId, setId, answers); navigate(`/faculty/examinations/${encodeURIComponent(examId)}`); }
+    catch (err) { setFormError(err.message); } finally { setBusy(false); }
+  }
+  if (error) return <AppShell role="faculty" user={user} onLogout={onLogout}><div className="error-text">{error}</div></AppShell>;
+  if (!data) return <AppShell role="faculty" user={user} onLogout={onLogout}><Loading /></AppShell>;
+  if (data.title !== "Quiz" || !set || !set.questions.length || !set.questions.every((question) => question.type === "mcq_single" && !question.subparts?.length)) return <AppShell role="faculty" user={user} onLogout={onLogout}><p>MCQ entry is available only for saved quiz sets containing exclusively MCQ questions without subparts.</p><Link to={`/faculty/examinations/${encodeURIComponent(examId)}`}>Back to examination</Link></AppShell>;
+  return <AppShell role="faculty" user={user} onLogout={onLogout}><div className="page-header"><div><h1>Answer key: {set.name}</h1><p className="subtitle">Select one correct option for each question.</p></div><Link className="btn btn-outline" to={`/faculty/examinations/${encodeURIComponent(examId)}`}>Back to examination</Link></div><form className="panel pad-20 stack" onSubmit={save}>{set.questions.map((question) => <fieldset key={question.id}><legend>Question {question.number}</legend>{["A", "B", "C", "D"].map((option) => <label key={option} style={{ marginRight: 16 }}><input type="radio" name={`answer-${question.id}`} value={option} checked={String(answers[question.number] || "").toUpperCase() === option} onChange={() => setAnswers((current) => ({ ...current, [question.number]: option }))} required /> {option}</label>)}</fieldset>)}{formError && <div className="error-text">{formError}</div>}<button className="btn btn-primary" disabled={busy} type="submit">{busy ? "Saving…" : "Save answer key"}</button></form></AppShell>;
 }
 
 export function FacultyQuizReview({ user, onLogout }) {

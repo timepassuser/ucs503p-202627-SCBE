@@ -48,6 +48,10 @@ export const api = {
     request(`/faculty/${facultyId}/exams/${examId}`, { method: "PATCH", body: JSON.stringify(payload) }),
   saveExamFormat: (facultyId, examId, format) =>
     request(`/faculty/${facultyId}/exams/${examId}/format`, { method: "PUT", body: JSON.stringify(format) }),
+  saveAnswerKey: (facultyId, examId, setId, answerKey) =>
+    request(`/faculty/${facultyId}/exams/${examId}/sets/${setId}/answer-key`, { method: "PUT", body: JSON.stringify({ answerKey }) }),
+  deleteAnswerKey: (facultyId, examId, setId) =>
+    request(`/faculty/${facultyId}/exams/${examId}/sets/${setId}/answer-key`, { method: "DELETE" }),
   deleteExam: (facultyId, examId) =>
     request(`/faculty/${facultyId}/exams/${examId}`, { method: "DELETE" }),
   addCourseTag: (facultyId, courseId) =>
@@ -71,6 +75,7 @@ export const api = {
   facultyUnassignedSheets: (id) => request(`/faculty/${id}/unassigned-sheets`),
   extractQuiz: (facultyId, sheetId, formData) => upload(`/faculty/${facultyId}/sheets/${sheetId}/quiz-extract`, formData),
   quiz: (facultyId, sheetId) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz`),
+  evaluateQuiz: (facultyId, sheetId) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz/evaluate`, { method: "POST" }),
   reviewQuiz: (facultyId, sheetId, answers) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz`, { method: "PUT", body: JSON.stringify({ answers }) }),
   updateSheetExam: (facultyId, sheetId, examId) =>
     request(`/faculty/${facultyId}/sheets/${sheetId}/exam`, {

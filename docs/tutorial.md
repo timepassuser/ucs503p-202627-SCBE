@@ -12,6 +12,8 @@ Register a faculty account and a student account. For automatic assignment, the 
 
 As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, and configure its printed OCR set code and template. Save the examination format.
 
+For each quiz set, define and save its questions before adding an answer key. The JSON editor is keyed by question number; questions with subparts use nested objects keyed by subpart label. Use A–D strings for single-correct MCQs, booleans for true/false, and non-empty strings for text and fill-in-the-blank answers. Every question and subpart must be present, with no extras. For sets containing only MCQs without subparts, **Select MCQ answers** opens a separate page to choose each answer. Keys are stored with the examination format; automatic grading currently supports only MCQs without subparts. Remove the saved key first if a format change would make it invalid.
+
 The supplied **MCQ Table — Single Page (v1)** layout takes one image. **MCQ Answer Boxes — Two Pages, Set A (v1)** and **Set B (v1)** each take a front and a back image in that order. Their existing internal IDs remain `original_sheet`, `template2_set_a`, and `template2_set_b` for compatibility. A bundled course-wide fallback also exists for UCS856, 2025–26, ODD; because it does not identify a specific examination, a sheet using it may need an examination assigned separately.
 
 ## 3. Upload and process
@@ -26,7 +28,7 @@ If an answer is invalid, below 0.60 confidence, or flagged by a template, the re
 
 ## 5. Evaluate and publish
 
-Open **Answer Sheet Management** and use **Open viewer** on the sheet. Add annotations or question marks, then select **Save Evaluation**. Assign an examination if the sheet does not have one, and publish the sheet when it is ready. Once all flagged OCR answers are reviewed, the sheets page offers a JSONL download of the recognized options.
+Open **Answer Sheet Management** and use **Open viewer** on the sheet. The quiz answers appear above the PDF. Once the sheet is assigned to its quiz examination, the detected set has a matching template and answer key, and all uncertain responses are reviewed, select **Evaluate automatically**. OCR question numbers must match the saved set exactly; only single-correct MCQs without subparts are currently supported. Correct and incorrect answers appear in green and red with their marks. The score is saved, but must be recalculated after relevant answers, mappings, marks, or the key change. Automatic quiz totals take precedence over manual annotation totals in sheet summaries; PDF annotations remain separate. Resetting to the original clears both kinds of evaluation. Inspect the result and publish the sheet when it is ready. Once all flagged OCR answers are reviewed, the sheets page offers a JSONL download of the recognized options.
 
 ## 6. Inspect and submit a complaint
 

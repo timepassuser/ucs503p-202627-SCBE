@@ -44,11 +44,12 @@ JSON requests use `Content-Type: application/json`. File uploads use `multipart/
 - `POST /api/faculty/:id/sheets/process-images` — repeated multipart `images`, optional `output_name`; creates one draft PDF sheet from the supplied pages.
 - `POST /api/faculty/:id/sheets/:sheetId/quiz-extract` — multipart repeated `images` or `video`, `session`, `semester`, optional `quizNumber`, `template`, `expectedCourse`, and `expectedTemplate`. Returns `extracted` with OCR results or `template_required` with detected metadata and an explanation. This operates on an existing sheet.
 - `GET /api/faculty/:id/sheets/:sheetId/quiz` — saved extraction; `PUT` with JSON `{ "answers": { "1": "A" } }` saves reviews. All flagged answers must be supplied.
+- `POST /api/faculty/:id/sheets/:sheetId/quiz/evaluate` — grades reviewed MCQ answers using the detected course/set and the assigned quiz's saved set format and answer key. Rejects missing, extra or duplicate OCR questions, unresolved answers, mismatched mappings, and unsupported question types. Returns the updated sheet summary; no correct-answer key is exposed. Results persist and become invalid when their inputs change.
 - `GET /api/faculty/:id/sheets/:sheetId/quiz.jsonl` — download answers after all flagged answers have been reviewed.
 - `POST /api/faculty/:id/sheets/assign` — JSON `sheetId`, `studentId`, optional `examId`, `rollNumber`, and `name`. Assigning an existing sheet preserves its PDF and evaluation.
 - `PATCH /api/faculty/:id/sheets/:sheetId/exam` — JSON `examId` (empty clears it).
 - `POST /api/faculty/:id/sheets/:sheetId/evaluation-pdf` — multipart annotated `pdf` and JSON string `evaluationData`; saves a faculty evaluation copy and marks.
-- `POST /api/faculty/:id/sheets/:sheetId/reset-to-original` — restores the original PDF and clears evaluation marks.
+- `POST /api/faculty/:id/sheets/:sheetId/reset-to-original` — restores the original PDF and clears manual and automatic evaluation marks.
 - `PATCH /api/sheets/:sheetId/publish` — publishes a sheet.
 - `POST /api/faculty/:id/sheets/modify` — multipart `operation` (`delete_page`, `add_page`, `replace_page`), `source_pdf_name` or `pdf`, `page_number`, `image` when needed, and optional `output_name`.
 

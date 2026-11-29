@@ -5,7 +5,6 @@ import { api } from "../api.js";
 const ROLES = [
   { key: "student", label: "Student" },
   { key: "faculty", label: "Faculty" },
-  { key: "admin", label: "Admin" },
 ];
 
 function RoleTabs({ role, setRole, setId, setPassword, setError }) {
@@ -167,7 +166,7 @@ export function RegisterPage({ onLogin }) {
         <div>
           <h1>Create an account for the correct portal.</h1>
           <p>
-            New student, faculty, or admin accounts can be added here. Passwords are hashed before
+            New student or faculty accounts can be added here. Passwords are hashed before
             they are written to SQLite at `code/data/scbe.sqlite`.
           </p>
           <ul className="hero-points">
@@ -182,7 +181,7 @@ export function RegisterPage({ onLogin }) {
       <div className="auth-form-wrap">
         <div className="auth-card">
           <h2>Create account</h2>
-          <p className="subtitle">Add a student, faculty member, or admin user</p>
+          <p className="subtitle">Add a student or faculty member</p>
 
           <RoleTabs
             role={role}
