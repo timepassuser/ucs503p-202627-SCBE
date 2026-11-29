@@ -994,6 +994,15 @@ app.get("/api/faculty/:id/unassigned-sheets", (req, res) => {
   res.json(sheets);
 });
 
+function managedPdfPath(url) {
+  if (typeof url !== "string" || !url.startsWith("/files/generated/pdfs/")) return null;
+  let relative;
+  try { relative = decodeURIComponent(url.slice("/files/generated/pdfs/".length)); } catch { return null; }
+  const parts = relative.split("/");
+  if (parts.length > 2 || (parts.length === 2 && !["originals", "annotated"].includes(parts[0])) || parts.some((part) => !part || part === "." || part === ".." || part.includes("\\")) || !relative.toLowerCase().endsWith(".pdf")) return null;
+  return path.join(GENERATED_PDF_DIR, ...parts);
+}
+
 app.post("/api/faculty/:id/sheets/delete", (req, res) => {
   if (!requireUser(req.params.id, "faculty", res)) return;
   const { sheetIds, allUnassigned } = req.body || {};
@@ -1011,6 +1020,21 @@ app.post("/api/faculty/:id/sheets/delete", (req, res) => {
       db.exec("ROLLBACK");
       return res.status(404).json({ error: "A selected sheet no longer exists; refresh and try again" });
     }
+    const pdfCandidates = new Set();
+    const getSheet = db.prepare("SELECT fileUrl, originalFileUrl FROM sheets WHERE id = ?");
+    const getComplaints = db.prepare("SELECT pdfFileUrl FROM complaints WHERE sheetId = ?");
+    for (const id of ids) {
+      const sheet = getSheet.get(id);
+      for (const url of [sheet.fileUrl, sheet.originalFileUrl, ...getComplaints.all(id).map((complaint) => complaint.pdfFileUrl)]) {
+        const pdfPath = managedPdfPath(url);
+        if (pdfPath) pdfCandidates.add(pdfPath);
+      }
+      const originalPath = managedPdfPath(sheet.originalFileUrl);
+      if (originalPath && path.dirname(originalPath) === GENERATED_ORIGINAL_PDF_DIR) pdfCandidates.add(path.join(GENERATED_PDF_DIR, path.basename(originalPath)));
+      for (const filename of fs.readdirSync(GENERATED_ANNOTATED_PDF_DIR)) {
+        if (filename.startsWith(`faculty-${id}-`) && filename.toLowerCase().endsWith(".pdf")) pdfCandidates.add(path.join(GENERATED_ANNOTATED_PDF_DIR, filename));
+      }
+    }
     const deleteQuiz = db.prepare("DELETE FROM quiz_extractions WHERE sheetId = ?");
     const deleteComplaints = db.prepare("DELETE FROM complaints WHERE sheetId = ?");
     const deleteDiscrepancies = db.prepare("DELETE FROM discrepancies WHERE sheetId = ?");
@@ -1021,8 +1045,25 @@ app.post("/api/faculty/:id/sheets/delete", (req, res) => {
       deleteDiscrepancies.run(id);
       deleteSheet.run(id);
     }
+    const referencedPdfs = new Set();
+    const referencedNames = new Set();
+    for (const row of db.prepare("SELECT fileUrl, originalFileUrl FROM sheets").all()) {
+      for (const url of [row.fileUrl, row.originalFileUrl]) {
+        const pdfPath = managedPdfPath(url);
+        if (pdfPath) { referencedPdfs.add(pdfPath); referencedNames.add(path.basename(pdfPath)); }
+      }
+    }
+    for (const row of db.prepare("SELECT pdfFileUrl FROM complaints").all()) {
+      const pdfPath = managedPdfPath(row.pdfFileUrl);
+      if (pdfPath) { referencedPdfs.add(pdfPath); referencedNames.add(path.basename(pdfPath)); }
+    }
     db.exec("COMMIT");
-    res.json({ deleted: ids.length, sheetIds: ids });
+    const fileErrors = [];
+    for (const pdfPath of pdfCandidates) {
+      if (referencedPdfs.has(pdfPath) || (path.dirname(pdfPath) === GENERATED_PDF_DIR && referencedNames.has(path.basename(pdfPath)))) continue;
+      try { fs.rmSync(pdfPath, { force: true }); } catch (error) { fileErrors.push({ file: path.relative(DATA_DIR, pdfPath), error: error.message }); }
+    }
+    res.json({ deleted: ids.length, sheetIds: ids, fileErrors });
   } catch (error) {
     try { db.exec("ROLLBACK"); } catch {}
     handleDbError(res, error);

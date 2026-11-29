@@ -141,7 +141,7 @@ export function FacultySheets({ user, onLogout }) {
     const count = allUnassigned ? unassigned.length : selectedSheets.length;
     if (!count) return;
     const target = allUnassigned ? `ALL unassigned sheets (currently ${count})` : `${count} selected sheet(s)`;
-    if (!window.confirm(`Permanently delete ${target}? Related complaints, discrepancies, and OCR records will also be deleted. PDF files remain on disk. This cannot be undone.`)) return;
+    if (!window.confirm(`Permanently delete ${target}? Related complaints, discrepancies, OCR records, and unshared generated PDFs will also be deleted. This cannot be undone.`)) return;
     setDeletingSheets(true);
     setDeleteError("");
     setDeleteMessage("");
@@ -152,7 +152,8 @@ export function FacultySheets({ user, onLogout }) {
       setUnassigned((current) => current?.filter((sheet) => !removed.has(sheet.id)) || current);
       setSelectedSheets((current) => current.filter((id) => !removed.has(id)));
       setQuizReview((current) => removed.has(current?.sheetId) ? null : current);
-      setDeleteMessage(`Deleted ${result.deleted} sheet(s). PDF files were retained.`);
+      setDeleteMessage(`Deleted ${result.deleted} sheet(s) and their unshared generated PDFs.`);
+      if (result.fileErrors?.length) setDeleteError(`Some PDF files could not be deleted: ${result.fileErrors.map((item) => `${item.file} (${item.error})`).join(", ")}`);
     } catch (err) {
       setDeleteError(err.message);
     } finally {
@@ -642,6 +643,29 @@ function newQuestion(number) {
   return { id: newFormatId("Q"), number: String(number), type: "text", totalMarks: 1, subparts: [] };
 }
 
+function nextQuestionNumber(questions) {
+  return questions.reduce((highest, question) => /^\d+$/.test(String(question.number).trim()) ? Math.max(highest, Number(question.number)) : highest, 0) + 1;
+}
+
+function BulkQuestionAdder({ onAdd }) {
+  const [count, setCount] = useState("1");
+  const [type, setType] = useState("mcq_single");
+  const [marks, setMarks] = useState("1");
+  const [error, setError] = useState("");
+  function add(event) {
+    event.preventDefault();
+    const quantity = Number(count);
+    const totalMarks = Number(marks);
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 200 || marks === "" || !Number.isFinite(totalMarks) || totalMarks < 0) {
+      setError("Enter 1–200 questions and valid non-negative marks.");
+      return;
+    }
+    setError("");
+    onAdd(quantity, type, totalMarks);
+  }
+  return <form className="format-add-question" onSubmit={add}><div className="field-grid"><div className="field"><label>Number of questions</label><input type="number" min="1" max="200" step="1" value={count} onChange={(event) => setCount(event.target.value)} required /></div><div className="field"><label>Question type</label><select value={type} onChange={(event) => setType(event.target.value)}><option value="mcq_single">MCQ — single correct</option><option value="text">Text</option><option value="fill_blank">Fill in the blank</option><option value="true_false">True / False</option><option value="multipart">Multipart</option></select></div><div className="field"><label>Marks per question</label><input type="number" min="0" step="any" value={marks} onChange={(event) => setMarks(event.target.value)} required /></div></div>{error && <div className="error-text">{error}</div>}<button className="btn btn-outline" type="submit">Add questions</button></form>;
+}
+
 function subpartMarksTotal(question) {
   return (question.subparts || []).reduce((sum, subpart) => sum + Number(subpart.marks || 0), 0);
 }
@@ -857,7 +881,7 @@ export function FacultyExaminationDetail({ user, onLogout }) {
             </details>
             );
           })}
-          <button className="btn btn-outline format-add-question" type="button" onClick={() => updateSet(set.id, (current) => ({ ...current, questions: [...current.questions, newQuestion(current.questions.length + 1)] }))}>Add question</button>
+          <BulkQuestionAdder onAdd={(count, type, marks) => updateSet(set.id, (current) => { const start = nextQuestionNumber(current.questions); return { ...current, questions: [...current.questions, ...Array.from({ length: count }, (_, index) => ({ ...newQuestion(start + index), type, totalMarks: marks }))] }; })} />
           {data.title === "Quiz" && (savedFormat?.sets.find((item) => item.id === set.id) ? <QuizSetAnswerKey key={`${set.id}-${JSON.stringify(savedFormat.sets.find((item) => item.id === set.id)?.questions)}`} user={user} examId={examId} set={savedFormat.sets.find((item) => item.id === set.id)} onUpdate={(answerKey) => { setSavedFormat((current) => ({ ...current, sets: current.sets.map((item) => item.id === set.id ? { ...item, answerKey } : item) })); updateSet(set.id, (current) => ({ ...current, answerKey })); }} /> : <p className="meta">Save the set and its format before adding an answer key.</p>)}
           </div>
         </details>

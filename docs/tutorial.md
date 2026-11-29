@@ -10,7 +10,7 @@ Register a faculty account and a student account. For automatic assignment, the 
 
 ## 2. Configure an examination
 
-As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, configure its printed OCR set code and template, and add its questions. Save the examination format before processing quiz answers.
+As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, configure its printed OCR set code and template, and add its questions. The bulk question controls let you choose the number, type, and marks per question. Save the examination format before processing quiz answers.
 
 For each quiz set, define and save its questions before adding an answer key. The JSON editor is keyed by question number; questions with subparts use nested objects keyed by subpart label. Use A–D strings for single-correct MCQs, booleans for true/false, and non-empty strings for text and fill-in-the-blank answers. Every question and subpart must be present, with no extras. For sets containing only MCQs without subparts, **Select MCQ answers** opens a separate page to choose each answer. Keys are stored with the examination format; automatic grading currently supports only MCQs without subparts. Remove the saved key first if a format change would make it invalid.
 

@@ -520,10 +520,13 @@ def images_to_pdf_route():
     output_name = normalize_pdf_name(payload.get("output_name"))
     output_path = GENERATED_PDF_DIR / output_name if output_name else next_output_path()
 
-    saved_images: list[Path] = []
-    try:
+    with tempfile.TemporaryDirectory(prefix="scbe-images-") as temporary:
+        saved_images: list[Path] = []
         for index, incoming_image in enumerate(incoming_images, start=1):
-            saved_images.append(save_upload(incoming_image, UPLOADED_IMAGE_DIR, f"page_{index}.png"))
+            filename = sanitize_filename(incoming_image.filename, f"page_{index}.png")
+            image_path = Path(temporary) / f"{index}-{filename}"
+            incoming_image.save(image_path)
+            saved_images.append(image_path)
 
         images_to_pdf(saved_images, output_path)
 
@@ -532,13 +535,9 @@ def images_to_pdf_route():
                 "pdf_name": output_path.name,
                 "pdf_path": str(output_path),
                 "image_count": len(saved_images),
-                "source_images": [image.name for image in saved_images],
+                "source_images": [sanitize_filename(image.filename, f"page_{index}.png") for index, image in enumerate(incoming_images, start=1)],
             }
         ), 201
-    finally:
-        for image_path in saved_images:
-            if image_path.exists():
-                image_path.unlink(missing_ok=True)
 
 
 @app.post("/api/pdf/modify")
