@@ -595,4 +595,4 @@ def modify_pdf_route():
 
 if __name__ == "__main__":
     ensure_directories()
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=False)

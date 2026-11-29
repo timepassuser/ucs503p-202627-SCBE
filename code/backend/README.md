@@ -16,7 +16,9 @@ The machine-readable OpenAPI document is `openapi.json` and is served at `/api/o
 
 SQLite is stored at `code/data/scbe.sqlite`; examination formats are JSON files in `code/data/examinations/`. Node stores uploaded media under `code/data/uploaded/`, generated originals under `code/data/generated/pdfs/originals/`, and annotated copies under `code/data/generated/pdfs/annotated/`. Corresponding `/files/uploaded/...` and `/files/generated/pdfs/originals/...` or `/files/generated/pdfs/annotated/...` URLs serve files.
 
-Passwords use salted `scrypt` hashes. **This prototype does not yet have secure session authentication or comprehensive authorization.** User IDs in routes are not proof of identity, and static files are served directly. Do not expose this service publicly or use real student data without security hardening.
+Passwords use salted `scrypt` hashes. Login and registration issue a 12-hour, server-side session in an HttpOnly, SameSite=Strict cookie; only a hash of its random token is stored in SQLite. Mutating API requests must include `X-SCBE-Request: 1`, and route roles, sheet ownership, publication, and PDF access are checked against the session. Faculty see sheets they uploaded. `GET /api/auth/session` restores the current login and `POST /api/auth/logout` revokes it. The frontend and API must be served from the same origin.
+
+For HTTPS deployments set `SESSION_COOKIE_SECURE=true` in the Node service environment and restart it; TLS must be configured separately. HTTP does not protect passwords, cookies, or documents in transit. Self-registration does not verify institutional identities or faculty status, and further security review, abuse prevention, authorization testing, and deployment hardening are still needed. Do not expose real student data on the current HTTP deployment.
 
 ## Calling conventions
 
@@ -27,7 +29,7 @@ JSON requests use `Content-Type: application/json`. File uploads use `multipart/
 - `POST /api/auth/register` — JSON `id`, `name`, `role` (`student` or `faculty`), `password`, optional `email`, `programme`, `classSection`, `semester`, and `designation`.
 - `POST /api/auth/login` — JSON `id`, `role`, `password`; returns a public user record.
 - `GET /api/health`, `/api/users`, `/api/courses`, `/api/exams`, `/api/ocr-templates` — service and catalog lookups.
-- `GET /api/sheets/:sheetId?userId=<id>` — sheet details; unpublished sheets require a faculty user ID.
+- `GET /api/sheets/:sheetId` — sheet details for its uploading faculty member or its assigned student after publication; the session, not a query-string ID, identifies the caller.
 
 ### Courses and examinations
 

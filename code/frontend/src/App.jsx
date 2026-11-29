@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api.js";
 import EmbedPdfDiagnostic from "./components/EmbedPdfDiagnostic.jsx"
 import { Navigate, Route, Routes } from "react-router-dom";
 import { LoginPage, RegisterPage } from "./pages/auth.jsx";
@@ -38,21 +39,22 @@ function ProtectedRoute({ user, role, children }) {
 }
 
 export default function App() {
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("scbe-user") || "null");
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const signedIn = useRef(false);
 
   useEffect(() => {
-    if (user) {
-      localStorage.setItem("scbe-user", JSON.stringify(user));
-    } else {
-      localStorage.removeItem("scbe-user");
-    }
-  }, [user]);
+    localStorage.removeItem("scbe-user");
+    api.session().then(({ user: current }) => { signedIn.current = Boolean(current); setUser(current); }).catch(() => setUser(null)).finally(() => setSessionLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (sessionLoading) return;
+    if (user) signedIn.current = true;
+    else if (signedIn.current) { signedIn.current = false; api.logout().catch(() => {}); }
+  }, [user, sessionLoading]);
+
+  if (sessionLoading) return <div className="auth-page">Checking session…</div>;
 
   return (
     <Routes>

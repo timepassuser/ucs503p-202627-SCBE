@@ -224,10 +224,12 @@ Section~\ref{sec:evaluation} is needed before drawing such conclusions.
   \item Template mappings are layout- and examination-dependent. A missing,
   ambiguous, or incorrect mapping requires faculty intervention. OCR can make
   high-confidence errors, and missed regions require separate inspection.
-  \item Passwords are stored as salted \texttt{scrypt} hashes, but the current
-  prototype lacks secure session authentication and comprehensive
-  authorization. It must not be treated as safe for public deployment with
-  real student data.
+  \item Passwords are stored as salted \texttt{scrypt} hashes. Server-side
+  sessions and role, ownership, publication, and PDF access checks have been
+  added. However, self-registration does not verify institutional identities
+  or faculty roles, and the current HTTP deployment does not protect data in
+  transit. Further security review and HTTPS are required before use with real
+  student data.
   \item PDF viewing, annotation export, complaint handling, and deployment
   require further end-to-end and browser testing. The current local-file and
   SQLite design is not a demonstrated multi-instance scaling solution.

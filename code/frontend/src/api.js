@@ -6,6 +6,7 @@ async function request(path, options = {}) {
   if (options.body && !isFormData && !headers["Content-Type"]) {
     headers["Content-Type"] = "application/json";
   }
+  if (options.method && options.method !== "GET") headers["X-SCBE-Request"] = "1";
 
   const response = await fetch(`${BASE}${path}`, {
     ...options,
@@ -22,6 +23,7 @@ async function upload(path, formData) {
   const response = await fetch(`${BASE}${path}`, {
     method: "POST",
     body: formData,
+    headers: { "X-SCBE-Request": "1" },
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -33,6 +35,8 @@ async function upload(path, formData) {
 export const api = {
   health: () => request("/health"),
   login: (payload) => request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  session: () => request("/auth/session"),
+  logout: () => request("/auth/logout", { method: "POST" }),
   register: (payload) => request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   users: () => request("/users"),
   courses: () => request("/courses"),
@@ -64,7 +68,7 @@ export const api = {
   studentComplaints: (id) => request(`/students/${id}/complaints`),
   studentNotifications: (id) => request(`/students/${id}/notifications`),
   studentProfile: (id) => request(`/students/${id}/profile`),
-  sheet: (sheetId, userId) => request(`/sheets/${sheetId}${userId ? `?userId=${encodeURIComponent(userId)}` : ""}`),
+  sheet: (sheetId) => request(`/sheets/${encodeURIComponent(sheetId)}`),
   submitComplaint: (studentId, sheetId, formData) =>
     upload(`/students/${studentId}/sheets/${sheetId}/complaints`, formData),
   studentComplaint: (studentId, complaintId) => request(`/students/${studentId}/complaints/${complaintId}`),

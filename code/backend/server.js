@@ -1,5 +1,4 @@
 import express from "express";
-import cors from "cors";
 import multer from "multer";
 import fs from "fs";
 import path from "path";
@@ -44,6 +43,12 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS quiz_extractions (
     sheetId TEXT PRIMARY KEY,
     result TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    tokenHash TEXT PRIMARY KEY,
+    userId TEXT NOT NULL,
+    expiresAt INTEGER NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS users (
@@ -232,25 +237,79 @@ function purgeLegacySampleData() {
 purgeLegacySampleData();
 
 const app = express();
-app.use(cors());
 app.use(express.json({ limit: "8mb" }));
 
-app.use(
-  "/files/generated/pdfs",
-  express.static(GENERATED_PDF_DIR, {
-    setHeaders(res, filePath) {
-      if (filePath.toLowerCase().endsWith(".pdf")) {
-        res.setHeader("Content-Type", "application/pdf");
-        res.setHeader("Content-Disposition", "inline");
-      }
-    },
-  })
-);
-app.use("/files/generated/pdfs/originals", express.static(GENERATED_ORIGINAL_PDF_DIR));
-app.use("/files/generated/pdfs/annotated", express.static(GENERATED_ANNOTATED_PDF_DIR));
-app.use("/files/uploaded/videos", express.static(UPLOADED_VIDEO_DIR));
-app.use("/files/uploaded/images", express.static(UPLOADED_IMAGE_DIR));
-app.use("/files/uploaded/pdfs", express.static(UPLOADED_PDF_DIR));
+const SESSION_COOKIE = "scbe_session";
+const SESSION_LIFETIME = 12 * 60 * 60 * 1000;
+const cookieOptions = { httpOnly: true, sameSite: "strict", secure: process.env.SESSION_COOKIE_SECURE === "true", path: "/" };
+const loginAttempts = new Map();
+
+function sessionHash(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function readSession(req) {
+  const match = (req.headers.cookie || "").split(";").map((item) => item.trim()).find((item) => item.startsWith(`${SESSION_COOKIE}=`));
+  const token = match?.slice(SESSION_COOKIE.length + 1);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  return db.prepare("SELECT users.* FROM sessions JOIN users ON users.id = sessions.userId WHERE sessions.tokenHash = ? AND sessions.expiresAt > ?").get(sessionHash(token), Date.now()) || null;
+}
+
+function createSession(req, res, user) {
+  const previous = (req.headers.cookie || "").split(";").map((item) => item.trim()).find((item) => item.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
+  if (previous) db.prepare("DELETE FROM sessions WHERE tokenHash = ?").run(sessionHash(previous));
+  db.prepare("DELETE FROM sessions WHERE expiresAt <= ?").run(Date.now());
+  const token = crypto.randomBytes(32).toString("hex");
+  db.prepare("INSERT INTO sessions (tokenHash, userId, expiresAt) VALUES (?, ?, ?)").run(sessionHash(token), user.id, Date.now() + SESSION_LIFETIME);
+  res.cookie(SESSION_COOKIE, token, { ...cookieOptions, maxAge: SESSION_LIFETIME });
+}
+
+app.use((req, res, next) => {
+  res.locals.user = readSession(req);
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.get("X-SCBE-Request") !== "1") return res.status(403).json({ error: "Missing request verification header" });
+  next();
+});
+
+app.use("/api", (req, res, next) => {
+  if (["/health", "/openapi.json", "/auth/login", "/auth/register"].includes(req.path)) return next();
+  const user = res.locals.user;
+  if (!user) return res.status(401).json({ error: "Please sign in" });
+  const rolePath = req.path.match(/^\/(faculty|students)\/([^/]+)/);
+  if (rolePath && (user.role !== (rolePath[1] === "students" ? "student" : "faculty") || decodeURIComponent(rolePath[2]) !== user.id)) return res.status(403).json({ error: "Access denied" });
+  if (req.path.startsWith("/admin/") && user.role !== "admin") return res.status(403).json({ error: "Access denied" });
+  if (["/users", "/ocr-templates"].includes(req.path) && user.role !== "faculty") return res.status(403).json({ error: "Access denied" });
+  if (req.path === "/discrepancies" && req.method === "POST") {
+    const sheet = db.prepare("SELECT * FROM sheets WHERE id = ?").get(req.body?.sheetId || "");
+    if (user.role !== "student" || req.body?.studentId !== user.id || !sheet || sheet.studentId !== user.id || !sheet.published) return res.status(403).json({ error: "Access denied" });
+  }
+  const discrepancy = req.path.match(/^\/discrepancies\/([^/]+)$/);
+  if (discrepancy && !db.prepare("SELECT 1 FROM discrepancies JOIN sheets ON sheets.id = discrepancies.sheetId WHERE discrepancies.id = ? AND sheets.uploadedBy = ?").get(decodeURIComponent(discrepancy[1]), user.id)) return res.status(404).json({ error: "Discrepancy not found" });
+  const publish = req.path.match(/^\/sheets\/([^/]+)\/publish$/);
+  if (publish && (user.role !== "faculty" || !db.prepare("SELECT 1 FROM sheets WHERE id = ? AND uploadedBy = ?").get(decodeURIComponent(publish[1]), user.id))) return res.status(404).json({ error: "Sheet not found" });
+  if (/^\/faculty\/[^/]+\/sheets\/assign$/.test(req.path) && req.body?.sheetId && !db.prepare("SELECT 1 FROM sheets WHERE id = ? AND uploadedBy = ?").get(req.body.sheetId, user.id)) return res.status(404).json({ error: "Sheet not found" });
+  const facultySheet = req.path.match(/^\/faculty\/[^/]+\/sheets\/([^/]+)\//);
+  if (facultySheet) {
+    const sheet = db.prepare("SELECT uploadedBy FROM sheets WHERE id = ?").get(decodeURIComponent(facultySheet[1]));
+    if (!sheet || sheet.uploadedBy !== user.id) return res.status(404).json({ error: "Sheet not found" });
+  }
+  const facultyComplaint = req.path.match(/^\/faculty\/[^/]+\/complaints\/([^/]+)$/);
+  if (facultyComplaint && !db.prepare("SELECT 1 FROM complaints JOIN sheets ON sheets.id = complaints.sheetId WHERE complaints.id = ? AND sheets.uploadedBy = ?").get(decodeURIComponent(facultyComplaint[1]), user.id)) return res.status(404).json({ error: "Complaint not found" });
+  next();
+});
+
+app.get(/^\/files\/generated\/pdfs\/.+\.pdf$/i, (req, res) => {
+  const user = res.locals.user;
+  if (!user) return res.status(401).json({ error: "Please sign in" });
+  const url = req.path;
+  const sheet = db.prepare("SELECT * FROM sheets WHERE fileUrl = ? OR originalFileUrl = ?").get(url, url);
+  const complaint = db.prepare("SELECT complaints.studentId, sheets.* FROM complaints JOIN sheets ON sheets.id = complaints.sheetId WHERE complaints.pdfFileUrl = ?").get(url);
+  const permitted = (record) => record && ((user.role === "faculty" && record.uploadedBy === user.id) || (user.role === "student" && record.studentId === user.id && record.published));
+  if (!permitted(sheet) && !permitted(complaint)) return res.status(404).json({ error: "File not found" });
+  const file = managedPdfPath(url);
+  if (!file) return res.status(404).json({ error: "File not found" });
+  res.set("Cache-Control", "private, no-store");
+  res.type("application/pdf").sendFile(file);
+});
 
 function safeUser(row) {
   if (!row) return null;
@@ -475,9 +534,9 @@ function writeExaminationFormat(examId, format) {
 }
 
 function requireUser(id, role, res) {
-  const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = ?").get(id, role);
-  if (!user) {
-    res.status(404).json({ error: `${role} not found` });
+  const user = res.locals.user;
+  if (!user || user.id !== id || user.role !== role) {
+    res.status(403).json({ error: "Access denied" });
     return null;
   }
   return user;
@@ -552,10 +611,18 @@ app.post("/api/auth/login", (req, res) => {
   if (!id || !role || !password) {
     return res.status(400).json({ error: "id, role and password are required" });
   }
+  const key = req.ip;
+  const now = Date.now();
+  for (const [address, entry] of loginAttempts) if (entry.until <= now) loginAttempts.delete(address);
+  const attempt = loginAttempts.get(key);
+  if (attempt?.count >= 10) return res.status(429).json({ error: "Too many failed login attempts; try again later" });
   const user = db.prepare("SELECT * FROM users WHERE id = ? AND role = ?").get(id, role);
   if (!user || !verifyPassword(password, user.password_salt, user.password_hash)) {
+    loginAttempts.set(key, { count: (attempt?.count || 0) + 1, until: attempt?.until || now + 15 * 60 * 1000 });
     return res.status(401).json({ error: "Invalid credentials" });
   }
+  loginAttempts.delete(key);
+  createSession(req, res, user);
   res.json({ user: safeUser(user) });
 });
 
@@ -590,10 +657,19 @@ app.post("/api/auth/register", (req, res) => {
       role === "student" ? "" : designation
     );
     const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+    createSession(req, res, user);
     res.status(201).json({ user: safeUser(user) });
   } catch (error) {
     handleDbError(res, error);
   }
+});
+
+app.get("/api/auth/session", (_req, res) => res.json({ user: safeUser(res.locals.user) }));
+app.post("/api/auth/logout", (req, res) => {
+  const token = (req.headers.cookie || "").split(";").map((item) => item.trim()).find((item) => item.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
+  if (token) db.prepare("DELETE FROM sessions WHERE tokenHash = ?").run(sessionHash(token));
+  res.clearCookie(SESSION_COOKIE, cookieOptions);
+  res.status(204).end();
 });
 
 app.get("/api/users", (_req, res) => {
@@ -831,10 +907,9 @@ app.delete("/api/faculty/:id/exams/:examId", (req, res) => {
 app.get("/api/sheets/:sheetId", (req, res) => {
   const row = db.prepare("SELECT * FROM sheets WHERE id = ?").get(req.params.sheetId);
   if (!row) return res.status(404).json({ error: "Sheet not found" });
-  const requesterId = req.query.userId;
-  const requester = requesterId ? db.prepare("SELECT * FROM users WHERE id = ?").get(requesterId) : null;
-  const isFacultyRequest = requester?.role === "faculty";
-  if (!isFacultyRequest && (!requester || requester.role !== "student" || row.studentId !== requester.id)) return res.status(403).json({ error: "You cannot view this sheet" });
+  const requester = res.locals.user;
+  const isFacultyRequest = requester.role === "faculty" && row.uploadedBy === requester.id;
+  if (!isFacultyRequest && (requester.role !== "student" || row.studentId !== requester.id)) return res.status(403).json({ error: "You cannot view this sheet" });
   if (!row.published && !isFacultyRequest) {
     return res.status(403).json({ error: "This sheet is not published yet" });
   }
@@ -956,8 +1031,8 @@ app.get("/api/faculty/:id/dashboard", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
 
-  const sheets = db.prepare("SELECT * FROM sheets ORDER BY createdAt DESC").all();
-  const discrepancies = db.prepare("SELECT * FROM discrepancies ORDER BY createdAt DESC").all();
+  const sheets = db.prepare("SELECT * FROM sheets WHERE uploadedBy = ? ORDER BY createdAt DESC").all(faculty.id);
+  const discrepancies = db.prepare("SELECT discrepancies.* FROM discrepancies JOIN sheets ON sheets.id = discrepancies.sheetId WHERE sheets.uploadedBy = ? ORDER BY discrepancies.createdAt DESC").all(faculty.id);
   const pending = discrepancies.filter((record) => ["Submitted", "Under Review", "Escalated"].includes(record.status));
   const resolved = discrepancies.filter((record) => record.status === "Resolved");
   const pendingWithDetail = pending.map((record) => {
@@ -980,7 +1055,7 @@ app.get("/api/faculty/:id/dashboard", (req, res) => {
 app.get("/api/faculty/:id/sheets", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
-  const sheets = db.prepare("SELECT * FROM sheets WHERE studentId IS NOT NULL ORDER BY createdAt DESC").all().map(sheetSummary);
+  const sheets = db.prepare("SELECT * FROM sheets WHERE studentId IS NOT NULL AND uploadedBy = ? ORDER BY createdAt DESC").all(faculty.id).map(sheetSummary);
   res.json(sheets);
 });
 
@@ -988,8 +1063,8 @@ app.get("/api/faculty/:id/unassigned-sheets", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
   const sheets = db
-    .prepare("SELECT * FROM sheets WHERE studentId IS NULL ORDER BY createdAt DESC")
-    .all()
+    .prepare("SELECT * FROM sheets WHERE studentId IS NULL AND uploadedBy = ? ORDER BY createdAt DESC")
+    .all(faculty.id)
     .map(sheetSummary);
   res.json(sheets);
 });
@@ -1013,10 +1088,10 @@ app.post("/api/faculty/:id/sheets/delete", (req, res) => {
   try {
     db.exec("BEGIN IMMEDIATE");
     const ids = allUnassigned === true
-      ? db.prepare("SELECT id FROM sheets WHERE studentId IS NULL").all().map((sheet) => sheet.id)
+      ? db.prepare("SELECT id FROM sheets WHERE studentId IS NULL AND uploadedBy = ?").all(res.locals.user.id).map((sheet) => sheet.id)
       : sheetIds;
-    const find = db.prepare("SELECT id FROM sheets WHERE id = ?");
-    if (ids.some((id) => !find.get(id))) {
+    const find = db.prepare("SELECT id FROM sheets WHERE id = ? AND uploadedBy = ?");
+    if (ids.some((id) => !find.get(id, res.locals.user.id))) {
       db.exec("ROLLBACK");
       return res.status(404).json({ error: "A selected sheet no longer exists; refresh and try again" });
     }
@@ -1185,7 +1260,7 @@ app.patch("/api/faculty/:id/sheets/:sheetId/exam", (req, res) => {
 app.get("/api/faculty/:id/complaints", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
-  const complaints = db.prepare("SELECT * FROM complaints ORDER BY createdAt DESC").all().map((record) => {
+  const complaints = db.prepare("SELECT complaints.* FROM complaints JOIN sheets ON sheets.id = complaints.sheetId WHERE sheets.uploadedBy = ? ORDER BY complaints.createdAt DESC").all(faculty.id).map((record) => {
     const sheet = db.prepare("SELECT * FROM sheets WHERE id = ?").get(record.sheetId);
     const student = db.prepare("SELECT * FROM users WHERE id = ?").get(record.studentId);
     return {
@@ -1232,8 +1307,8 @@ app.get("/api/faculty/:id/history", (req, res) => {
   const faculty = requireUser(req.params.id, "faculty", res);
   if (!faculty) return;
   const resolved = db
-    .prepare("SELECT * FROM discrepancies WHERE status IN ('Resolved', 'Accepted', 'Rejected') ORDER BY createdAt DESC")
-    .all()
+    .prepare("SELECT discrepancies.* FROM discrepancies JOIN sheets ON sheets.id = discrepancies.sheetId WHERE sheets.uploadedBy = ? AND discrepancies.status IN ('Resolved', 'Accepted', 'Rejected') ORDER BY discrepancies.createdAt DESC")
+    .all(faculty.id)
     .map((record) => {
       const sheet = db.prepare("SELECT * FROM sheets WHERE id = ?").get(record.sheetId);
       const student = db.prepare("SELECT * FROM users WHERE id = ?").get(record.studentId);
@@ -1251,8 +1326,9 @@ app.post("/api/faculty/:id/sheets/process-video", videoUpload.single("video"), a
     const formData = new FormData();
     appendFile(formData, "video", req.file);
     for (const [key, value] of Object.entries(req.body || {})) {
-      if (value !== undefined && value !== null) formData.append(key, String(value));
+      if (key !== "output_name" && value !== undefined && value !== null) formData.append(key, String(value));
     }
+    formData.append("output_name", `answer_sheet_${crypto.randomUUID()}.pdf`);
 
     const cvResult = await forwardToCv("/api/video-to-pdf", formData);
     const sheetId = nextId("SH", db.prepare("SELECT id FROM sheets").all());
@@ -1290,7 +1366,7 @@ app.post("/api/students/:id/sheets/:sheetId/complaints", pdfUpload.single("pdf")
     if (!student) return;
     const sheet = db.prepare("SELECT * FROM sheets WHERE id = ?").get(req.params.sheetId);
     if (!sheet) return res.status(404).json({ error: "Sheet not found" });
-    if (sheet.studentId && sheet.studentId !== student.id) {
+    if (sheet.studentId !== student.id || !sheet.published) {
       return res.status(403).json({ error: "You can only complain about your own sheet" });
     }
 
@@ -1435,8 +1511,9 @@ app.post("/api/faculty/:id/sheets/process-images", imageUpload.array("images"), 
       appendFile(formData, "images", file);
     }
     for (const [key, value] of Object.entries(req.body || {})) {
-      if (value !== undefined && value !== null) formData.append(key, String(value));
+      if (key !== "output_name" && value !== undefined && value !== null) formData.append(key, String(value));
     }
+    formData.append("output_name", `answer_sheet_${crypto.randomUUID()}.pdf`);
 
     const cvResult = await forwardToCv("/api/images-to-pdf", formData);
     const sheetId = nextId("SH", db.prepare("SELECT id FROM sheets").all());
@@ -1484,18 +1561,25 @@ app.post(
       const pdfFile = req.files?.pdf?.[0];
       const imageFile = req.files?.image?.[0];
 
+      if (fields.source_pdf_name && !db.prepare("SELECT 1 FROM sheets WHERE uploadedBy = ? AND (fileName = ? OR originalFileName = ?)").get(faculty.id, fields.source_pdf_name, fields.source_pdf_name)) return res.status(404).json({ error: "Source PDF not found" });
+
       if (pdfFile) appendFile(formData, "pdf", pdfFile);
       if (imageFile) appendFile(formData, "image", imageFile);
 
       for (const [key, value] of Object.entries(fields)) {
-        if (value !== undefined && value !== null) formData.append(key, String(value));
+        if (key !== "output_name" && value !== undefined && value !== null) formData.append(key, String(value));
       }
+      formData.append("output_name", `answer_sheet_${crypto.randomUUID()}.pdf`);
 
       const cvResult = await forwardToCv("/api/pdf/modify", formData);
       const originalFileName = storePdf(path.join(GENERATED_PDF_DIR, cvResult.output_pdf), GENERATED_ORIGINAL_PDF_DIR, cvResult.output_pdf);
+      const sheetId = nextId("SH", db.prepare("SELECT id FROM sheets").all());
+      const fileUrl = `/files/generated/pdfs/originals/${originalFileName}`;
+      db.prepare("INSERT INTO sheets (id, uploadedBy, createdAt, sourceType, fileName, fileUrl, originalFileName, originalFileUrl) VALUES (?, ?, ?, 'pdf', ?, ?, ?, ?)").run(sheetId, faculty.id, new Date().toISOString().slice(0, 10), originalFileName, fileUrl, originalFileName, fileUrl);
       res.status(201).json({
         ...cvResult,
-        pdfUrl: `/files/generated/pdfs/originals/${originalFileName}`,
+        sheetId,
+        pdfUrl: fileUrl,
       });
     } catch (error) {
       handleDbError(res, error);
@@ -1508,6 +1592,7 @@ app.post("/api/faculty/:id/sheets/assign", (req, res) => {
     const faculty = requireUser(req.params.id, "faculty", res);
     if (!faculty) return;
     const { fileName, pdfName, pdfUrl, examId, studentId, rollNumber, name, sourceType = "pdf", pagesExtracted = 0, sheetId } = req.body || {};
+    if (!sheetId) return res.status(400).json({ error: "An existing uploaded sheet is required" });
     if (!studentId) {
       return res.status(400).json({ error: "studentId is required" });
     }
