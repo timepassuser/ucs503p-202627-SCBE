@@ -124,6 +124,11 @@ def extract_quiz():
                 return jsonify({"status": "template_required", "metadata": metadata, "templates": list(OCR_TEMPLATES), "error": f"No template matches course {course} and the supplied examination details; configure a mapping or select one manually."}), 200
             if selected not in OCR_TEMPLATES:
                 return jsonify({"error": "Unknown template"}), 400
+            if not set_code or not match or not match.get("exam_id") or not match.get("set_id") or str(match.get("set_code") or "").upper() != set_code:
+                return jsonify({"status": "format_required", "metadata": metadata, "exam_id": match.get("exam_id") if match else None, "error": "A saved quiz examination and set matching the detected course and set code are required before extracting answers. Configure the set mapping and question format first."}), 200
+            questions_format = match.get("questions")
+            if not isinstance(questions_format, list) or not questions_format or any(not isinstance(question, dict) or not question.get("id") or not str(question.get("number") or "").strip() or not question.get("type") or question.get("totalMarks") is None for question in questions_format):
+                return jsonify({"status": "format_required", "metadata": metadata, "exam_id": match["exam_id"], "set_id": match["set_id"], "error": "This quiz set has no saved question format. Add questions to the set and save its format before extracting answers."}), 200
             if expected_template and selected != expected_template:
                 return jsonify({"status": "template_required", "metadata": metadata, "error": "The detected template differs from the first booklet in this batch."}), 200
             script, count = OCR_TEMPLATES[selected]

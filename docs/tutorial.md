@@ -10,17 +10,19 @@ Register a faculty account and a student account. For automatic assignment, the 
 
 ## 2. Configure an examination
 
-As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, and configure its printed OCR set code and template. Save the examination format.
+As faculty, create a course and tag it as relevant. Under **Examinations**, add a quiz with its course, session, semester, and quiz number. Open the examination, add a set, configure its printed OCR set code and template, and add its questions. Save the examination format before processing quiz answers.
 
 For each quiz set, define and save its questions before adding an answer key. The JSON editor is keyed by question number; questions with subparts use nested objects keyed by subpart label. Use A–D strings for single-correct MCQs, booleans for true/false, and non-empty strings for text and fill-in-the-blank answers. Every question and subpart must be present, with no extras. For sets containing only MCQs without subparts, **Select MCQ answers** opens a separate page to choose each answer. Keys are stored with the examination format; automatic grading currently supports only MCQs without subparts. Remove the saved key first if a format change would make it invalid.
 
-The supplied **MCQ Table — Single Page (v1)** layout takes one image. **MCQ Answer Boxes — Two Pages, Set A (v1)** and **Set B (v1)** each take a front and a back image in that order. Their existing internal IDs remain `original_sheet`, `template2_set_a`, and `template2_set_b` for compatibility. A bundled course-wide fallback also exists for UCS856, 2025–26, ODD; because it does not identify a specific examination, a sheet using it may need an examination assigned separately.
+The supplied **MCQ Table — Single Page (v1)** layout takes one image. **MCQ Answer Boxes — Two Pages, Set A (v1)** and **Set B (v1)** each take a front and a back image in that order. Their existing internal IDs remain `original_sheet`, `template2_set_a`, and `template2_set_b` for compatibility. A bundled template fallback exists for UCS856, 2025–26, ODD, but a matching examination, set and saved question format are still required before answer extraction.
 
 ## 3. Upload and process
 
 Open **Upload / Process** and select **Quiz images**. Choose the session and semester; specify the quiz number if needed to distinguish mappings. The CV service reads the course and set from the first page.
 
 For one-page layouts, select one or more images to process as separate booklets. For a two-page layout, choose exactly two images, front followed by back. The system creates a PDF per booklet and applies the matching OCR template. If no mapping matches, processing stops and the mapping page opens when no earlier booklet needs review. Otherwise, select **Create template mapping** on the booklet after reviewing earlier sheets. On the mapping page, check the detected course and set codes, session, semester and quiz number, choose a template, then save. The form creates the course, quiz and set if needed and retries that booklet; existing question formats are preserved. Alternatively, return to the upload page and choose a template for a one-time retry. A batch also stops if a later sheet differs from the first detected course or template; unprocessed images must be submitted again.
+
+If a matching set has no saved questions, processing stops before answer OCR. Open **Configure set format**, add and save the questions, then return to the upload page and select **Retry OCR**. Selecting a template manually does not bypass the format requirement. OCR responses are not yet stored in the set's structure.
 
 ## 4. Review and assign
 

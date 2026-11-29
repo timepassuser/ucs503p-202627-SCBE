@@ -40,9 +40,10 @@ JSON requests use `Content-Type: application/json`. File uploads use `multipart/
 ### Faculty sheets and OCR
 
 - `GET /api/faculty/:id/sheets` and `/api/faculty/:id/unassigned-sheets` — list assigned and unassigned sheets.
+- `POST /api/faculty/:id/sheets/delete` — JSON `{ "sheetIds": ["SH-1", "SH-2"] }` deletes selected sheets, or `{ "allUnassigned": true }` deletes all currently unassigned sheets. Related complaints, discrepancies, and quiz extraction records are deleted atomically. Uploaded and generated files and existing notifications are retained.
 - `POST /api/faculty/:id/sheets/process-video` — multipart `video` and optional CV settings such as `output_name`; creates a draft sheet and returns `sheetId` and `pdfUrl`.
 - `POST /api/faculty/:id/sheets/process-images` — repeated multipart `images`, optional `output_name`; creates one draft PDF sheet from the supplied pages.
-- `POST /api/faculty/:id/sheets/:sheetId/quiz-extract` — multipart repeated `images` or `video`, `session`, `semester`, optional `quizNumber`, `template`, `expectedCourse`, and `expectedTemplate`. Returns `extracted` with OCR results or `template_required` with detected metadata and an explanation. This operates on an existing sheet.
+- `POST /api/faculty/:id/sheets/:sheetId/quiz-extract` — multipart repeated `images` or `video`, `session`, `semester`, optional `quizNumber`, `template`, `expectedCourse`, and `expectedTemplate`. Returns `extracted` with OCR results, `template_required` if a mapping is needed, or `format_required` if the detected set lacks a saved question format. This operates on an existing sheet.
 - `GET /api/faculty/:id/sheets/:sheetId/quiz` — saved extraction; `PUT` with JSON `{ "answers": { "1": "A" } }` saves reviews. All flagged answers must be supplied.
 - `POST /api/faculty/:id/sheets/:sheetId/quiz/evaluate` — grades reviewed MCQ answers using the detected course/set and the assigned quiz's saved set format and answer key. Rejects missing, extra or duplicate OCR questions, unresolved answers, mismatched mappings, and unsupported question types. Returns the updated sheet summary; no correct-answer key is exposed. Results persist and become invalid when their inputs change.
 - `GET /api/faculty/:id/sheets/:sheetId/quiz.jsonl` — download answers after all flagged answers have been reviewed.

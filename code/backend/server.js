@@ -994,6 +994,41 @@ app.get("/api/faculty/:id/unassigned-sheets", (req, res) => {
   res.json(sheets);
 });
 
+app.post("/api/faculty/:id/sheets/delete", (req, res) => {
+  if (!requireUser(req.params.id, "faculty", res)) return;
+  const { sheetIds, allUnassigned } = req.body || {};
+  if (allUnassigned !== true && (!Array.isArray(sheetIds) || !sheetIds.length || sheetIds.some((id) => typeof id !== "string" || !id.trim()) || new Set(sheetIds).size !== sheetIds.length)) {
+    return res.status(400).json({ error: "Provide distinct sheet IDs or request all unassigned sheets" });
+  }
+  if (allUnassigned === true && sheetIds !== undefined) return res.status(400).json({ error: "Choose sheet IDs or all unassigned sheets, not both" });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const ids = allUnassigned === true
+      ? db.prepare("SELECT id FROM sheets WHERE studentId IS NULL").all().map((sheet) => sheet.id)
+      : sheetIds;
+    const find = db.prepare("SELECT id FROM sheets WHERE id = ?");
+    if (ids.some((id) => !find.get(id))) {
+      db.exec("ROLLBACK");
+      return res.status(404).json({ error: "A selected sheet no longer exists; refresh and try again" });
+    }
+    const deleteQuiz = db.prepare("DELETE FROM quiz_extractions WHERE sheetId = ?");
+    const deleteComplaints = db.prepare("DELETE FROM complaints WHERE sheetId = ?");
+    const deleteDiscrepancies = db.prepare("DELETE FROM discrepancies WHERE sheetId = ?");
+    const deleteSheet = db.prepare("DELETE FROM sheets WHERE id = ?");
+    for (const id of ids) {
+      deleteQuiz.run(id);
+      deleteComplaints.run(id);
+      deleteDiscrepancies.run(id);
+      deleteSheet.run(id);
+    }
+    db.exec("COMMIT");
+    res.json({ deleted: ids.length, sheetIds: ids });
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch {}
+    handleDbError(res, error);
+  }
+});
+
 app.post("/api/faculty/:id/sheets/:sheetId/quiz-extract", mixedUpload.fields([{ name: "images", maxCount: 20 }, { name: "video", maxCount: 1 }]), async (req, res) => {
   try {
     if (!requireUser(req.params.id, "faculty", res)) return;
@@ -1004,7 +1039,7 @@ app.post("/api/faculty/:id/sheets/:sheetId/quiz-extract", mixedUpload.fields([{ 
     const quizNumber = String(req.body.quizNumber || "").trim();
     if (!session || !["ODD", "EVEN", "SUMMER"].includes(semester) || (quizNumber && !/^[1-9]\d*$/.test(quizNumber))) return res.status(400).json({ error: "Valid session, semester, and optional quiz number are required" });
     const exams = db.prepare("SELECT * FROM exams WHERE LOWER(title) = 'quiz' AND session = ? AND semester = ?").all(session, semester).filter((exam) => !quizNumber || String(exam.quizNumber) === quizNumber);
-    const mappings = exams.flatMap((exam) => readExaminationFormat(exam.id).sets.filter((set) => set.ocrSetCode && set.ocrTemplate).map((set) => ({ course_code: courseOfExam(exam.id)?.code, set_code: set.ocrSetCode, template: set.ocrTemplate, exam_id: exam.id, quiz_number: exam.quizNumber })));
+    const mappings = exams.flatMap((exam) => readExaminationFormat(exam.id).sets.filter((set) => set.ocrSetCode && set.ocrTemplate).map((set) => ({ course_code: courseOfExam(exam.id)?.code, set_code: set.ocrSetCode, template: set.ocrTemplate, exam_id: exam.id, set_id: set.id, questions: set.questions, quiz_number: exam.quizNumber })));
     const defaults = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).default_mappings || [];
     mappings.push(...defaults.filter((mapping) => {
       if (mapping.session !== session || mapping.semester !== semester || mapping.exam_type.toLowerCase() !== "quiz" || (quizNumber && mapping.quiz_number && String(mapping.quiz_number) !== quizNumber)) return false;

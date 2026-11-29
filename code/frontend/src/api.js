@@ -73,6 +73,7 @@ export const api = {
   facultyDashboard: (id) => request(`/faculty/${id}/dashboard`),
   facultySheets: (id) => request(`/faculty/${id}/sheets`),
   facultyUnassignedSheets: (id) => request(`/faculty/${id}/unassigned-sheets`),
+  deleteSheets: (id, payload) => request(`/faculty/${id}/sheets/delete`, { method: "POST", body: JSON.stringify(payload) }),
   extractQuiz: (facultyId, sheetId, formData) => upload(`/faculty/${facultyId}/sheets/${sheetId}/quiz-extract`, formData),
   quiz: (facultyId, sheetId) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz`),
   evaluateQuiz: (facultyId, sheetId) => request(`/faculty/${facultyId}/sheets/${sheetId}/quiz/evaluate`, { method: "POST" }),

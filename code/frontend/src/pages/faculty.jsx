@@ -108,8 +108,8 @@ export function FacultyDashboard({ user, onLogout }) {
 }
 
 export function FacultySheets({ user, onLogout }) {
-  const { data, error } = useResource(() => api.facultySheets(user.id), [user.id]);
-  const { data: unassigned, error: unassignedError } = useResource(
+  const { data, error, setData } = useResource(() => api.facultySheets(user.id), [user.id]);
+  const { data: unassigned, error: unassignedError, setData: setUnassigned } = useResource(
     () => api.facultyUnassignedSheets(user.id),
     [user.id]
   );
@@ -123,6 +123,42 @@ export function FacultySheets({ user, onLogout }) {
   const [examTargets, setExamTargets] = useState({});
   const [quizReview, setQuizReview] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
+  const [selectedSheets, setSelectedSheets] = useState([]);
+  const [deletingSheets, setDeletingSheets] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteMessage, setDeleteMessage] = useState("");
+
+  function selectSheet(id, checked) {
+    setSelectedSheets((current) => checked ? [...current, id] : current.filter((item) => item !== id));
+  }
+
+  function selectSection(sheets, checked) {
+    const sectionIds = new Set(sheets.map((sheet) => sheet.id));
+    setSelectedSheets((current) => [...current.filter((id) => !sectionIds.has(id)), ...(checked ? sectionIds : [])]);
+  }
+
+  async function deleteSheets(allUnassigned = false) {
+    const count = allUnassigned ? unassigned.length : selectedSheets.length;
+    if (!count) return;
+    const target = allUnassigned ? `ALL unassigned sheets (currently ${count})` : `${count} selected sheet(s)`;
+    if (!window.confirm(`Permanently delete ${target}? Related complaints, discrepancies, and OCR records will also be deleted. PDF files remain on disk. This cannot be undone.`)) return;
+    setDeletingSheets(true);
+    setDeleteError("");
+    setDeleteMessage("");
+    try {
+      const result = await api.deleteSheets(user.id, allUnassigned ? { allUnassigned: true } : { sheetIds: selectedSheets });
+      const removed = new Set(result.sheetIds);
+      setData((current) => current?.filter((sheet) => !removed.has(sheet.id)) || current);
+      setUnassigned((current) => current?.filter((sheet) => !removed.has(sheet.id)) || current);
+      setSelectedSheets((current) => current.filter((id) => !removed.has(id)));
+      setQuizReview((current) => removed.has(current?.sheetId) ? null : current);
+      setDeleteMessage(`Deleted ${result.deleted} sheet(s). PDF files were retained.`);
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeletingSheets(false);
+    }
+  }
 
   async function openQuizReview(sheet) {
     try { setQuizReview({ sheetId: sheet.id, result: await api.quiz(user.id, sheet.id) }); setQuizAnswers({}); }
@@ -205,6 +241,9 @@ export function FacultySheets({ user, onLogout }) {
       </div>
 
       {error && <div className="error-text">{error}</div>}
+      {deleteError && <div className="error-text">{deleteError}</div>}
+      {deleteMessage && <div className="success-text">{deleteMessage}</div>}
+      {selectedSheets.length > 0 && <div className="row-actions"><span>{selectedSheets.length} selected</span><button type="button" className="btn btn-outline" disabled={deletingSheets} onClick={() => deleteSheets(false)}>{deletingSheets ? "Deleting…" : "Delete selected sheets"}</button></div>}
       {quizReview && <section className="panel pad-20"><h3>Review quiz answers — {quizReview.sheetId}</h3>{quizReview.result.questions.length === 0 ? <p>No answers available.</p> : quizReview.result.questions.map((question) => <div className="panel-row" key={question.question_number}><strong>Question {question.question_number}{question.review_required ? " — review required" : ""}</strong>{question.crop_data_url && <img src={question.crop_data_url} alt={`Answer crop for question ${question.question_number}`} style={{ maxWidth: 180, maxHeight: 100 }} />}<span>OCR: {question.raw_ocr_text || "unrecognized"} ({question.confidence == null ? "unknown" : Math.round(question.confidence * 100) + "%"})</span><select aria-label={`Answer for question ${question.question_number}`} value={quizAnswers[question.question_number] ?? (question.review_required ? "" : question.option || "")} onChange={(event) => setQuizAnswers((current) => ({ ...current, [question.question_number]: event.target.value }))}><option value="">Choose answer</option>{["A", "B", "C", "D"].map((option) => <option key={option}>{option}</option>)}</select></div>)}<div className="row-actions"><button className="btn btn-primary" onClick={saveQuizReview}>Save review</button><button className="btn btn-outline" onClick={() => setQuizReview(null)}>Close</button></div></section>}
       {unassignedError && <div className="error-text">{unassignedError}</div>}
       {!data && !error && <Loading />}
@@ -215,8 +254,10 @@ export function FacultySheets({ user, onLogout }) {
             <EmptyState>No unassigned sheets right now.</EmptyState>
           ) : (
             <div className="panel">
+              <div className="panel-row"><label><input type="checkbox" checked={unassigned.every((sheet) => selectedSheets.includes(sheet.id))} onChange={(event) => selectSection(unassigned, event.target.checked)} disabled={deletingSheets} /> Select all unassigned</label><button type="button" className="btn btn-outline" disabled={deletingSheets} onClick={() => deleteSheets(true)}>Delete all unassigned sheets</button></div>
               {unassigned.map((sheet) => (
                 <div className="panel-row" key={sheet.id}>
+                  <input type="checkbox" aria-label={`Select unassigned sheet ${sheet.id}`} checked={selectedSheets.includes(sheet.id)} onChange={(event) => selectSheet(sheet.id, event.target.checked)} disabled={deletingSheets} />
                   <div className="grow">
                     <div className="title">{sheet.fileName || sheet.id}</div>
                     <div className="meta">
@@ -284,8 +325,10 @@ export function FacultySheets({ user, onLogout }) {
       {data && data.length === 0 && <EmptyState>No sheets yet.</EmptyState>}
       {data && data.length > 0 && (
         <div className="panel">
+          <div className="panel-row"><label><input type="checkbox" checked={data.every((sheet) => selectedSheets.includes(sheet.id))} onChange={(event) => selectSection(data, event.target.checked)} disabled={deletingSheets} /> Select all assigned</label></div>
           {data.map((sheet) => (
             <div className="panel-row" key={sheet.id}>
+              <input type="checkbox" aria-label={`Select assigned sheet ${sheet.id}`} checked={selectedSheets.includes(sheet.id)} onChange={(event) => selectSheet(sheet.id, event.target.checked)} disabled={deletingSheets} />
               <div className="grow">
                 <div className="title">
                   {courseLabel(sheet)}, {examLabel(sheet)}
@@ -1324,14 +1367,14 @@ export function FacultyUpload({ user, onLogout }) {
           </section>
 
           <section className="stack">
-            {batchResults.length > 0 && <div className="panel pad-20"><h3 className="section-title compact">Quiz batch</h3>{batchResults.map((item, index) => <div className="panel-row" key={index}><div className="grow"><strong>Booklet {index + 1}</strong><div className="meta">{item.pages.map((page) => page.name).join(", ")}</div><div>{item.error || (item.result?.status === "template_required" ? item.result.error || "Template mapping required" : item.result?.assignedStudentId ? `Assigned to ${item.result.assignedStudentId}` : "Needs student assignment")}</div>{item.result?.status === "template_required" && <div className="meta">Detected course: {item.result.metadata?.course_code || "unknown"}; set: {item.result.metadata?.set_code || "unknown"}. <Link to={item.examId ? `/faculty/examinations/${item.examId}` : "/faculty/examinations"} target="_blank" rel="noreferrer">Configure mapping</Link></div>}</div>{item.result?.status === "template_required" && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => navigate(`/faculty/quiz-mapping/${item.sheetId}`, { state: { batchResults } })}>Create template mapping</button>}{item.result?.status === "extracted" && (!item.result.assignedStudentId || item.result.questions?.some((question) => question.review_required)) && <button type="button" className="btn btn-outline" onClick={() => navigate(`/faculty/quiz-review/${item.sheetId}`, { state: { reviewIds: [item.sheetId], batchResults } })}>Review / assign</button>}{item.sheetId && <Link className="btn btn-outline" to={`/faculty/sheets/${item.sheetId}/view`} target="_blank" rel="noreferrer">Open viewer</Link>}{item.sheetId && (item.error || item.result?.status === "template_required") && <><select aria-label={`Manual template for booklet ${index + 1}`} value={batchTemplate} onChange={(event) => setBatchTemplate(event.target.value)}><option value="">Use mapped template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.label || template.id} ({template.pages} pages)</option>)}</select><button className="btn btn-outline" disabled={busy} onClick={() => retryBatchQuiz(index)}>Retry OCR</button></>}</div>)}<p className="meta">Review uncertain answers on the faculty sheets page.</p></div>}
+            {batchResults.length > 0 && <div className="panel pad-20"><h3 className="section-title compact">Quiz batch</h3>{batchResults.map((item, index) => <div className="panel-row" key={index}><div className="grow"><strong>Booklet {index + 1}</strong><div className="meta">{item.pages.map((page) => page.name).join(", ")}</div><div>{item.error || (item.result?.status !== "extracted" ? item.result?.error || "Processing required" : item.result?.assignedStudentId ? `Assigned to ${item.result.assignedStudentId}` : "Needs student assignment")}</div>{["template_required", "format_required"].includes(item.result?.status) && <div className="meta">Detected course: {item.result.metadata?.course_code || "unknown"}; set: {item.result.metadata?.set_code || "unknown"}. <Link to={item.examId ? `/faculty/examinations/${item.examId}` : "/faculty/examinations"} target="_blank" rel="noreferrer">Configure set format</Link></div>}</div>{item.result?.status === "template_required" && <button type="button" className="btn btn-outline" disabled={busy} onClick={() => navigate(`/faculty/quiz-mapping/${item.sheetId}`, { state: { batchResults } })}>Create template mapping</button>}{item.result?.status === "extracted" && (!item.result.assignedStudentId || item.result.questions?.some((question) => question.review_required)) && <button type="button" className="btn btn-outline" onClick={() => navigate(`/faculty/quiz-review/${item.sheetId}`, { state: { reviewIds: [item.sheetId], batchResults } })}>Review / assign</button>}{item.sheetId && <Link className="btn btn-outline" to={`/faculty/sheets/${item.sheetId}/view`} target="_blank" rel="noreferrer">Open viewer</Link>}{item.sheetId && (item.error || ["template_required", "format_required"].includes(item.result?.status)) && <><select aria-label={`Manual template for booklet ${index + 1}`} value={batchTemplate} onChange={(event) => setBatchTemplate(event.target.value)}><option value="">Use mapped template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.label || template.id} ({template.pages} pages)</option>)}</select><button className="btn btn-outline" disabled={busy} onClick={() => retryBatchQuiz(index)}>Retry OCR</button></>}</div>)}<p className="meta">Review uncertain answers on the faculty sheets page.</p></div>}
             <div className="panel pad-20">
               <h3 className="section-title compact">Result</h3>
               {!processResult ? (
                 <EmptyState>No output yet.</EmptyState>
               ) : (
                 <div className="stack">
-                  {quizResult?.status === "template_required" && <div className="hint-box"><p>{quizResult.error}</p><p>Detected course: {quizResult.metadata?.course_code || "unknown"}; set: {quizResult.metadata?.set_code || "unknown"}.</p><Link to={`/faculty/examinations/${examId}`} target="_blank" rel="noreferrer">Configure the examination’s set-to-template mapping</Link><select value={manualTemplate} onChange={(event) => setManualTemplate(event.target.value)}><option value="">Select a template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.label || template.id} ({template.pages} pages)</option>)}</select><button type="button" className="btn btn-outline" disabled={!manualTemplate || busy} onClick={retryQuiz}>Extract with selected template</button><button type="button" className="btn btn-outline" disabled={busy} onClick={() => { setManualTemplate(""); setError(""); setBusy(true); setProcessing({ message: "Retrying template mapping and OCR…" }); extractQuiz(processResult.sheetId, "").catch((err) => setError(err.message)).finally(() => { setProcessing(null); setBusy(false); }); }}>Retry mapping</button></div>}
+                  {["template_required", "format_required"].includes(quizResult?.status) && <div className="hint-box"><p>{quizResult.error}</p><p>Detected course: {quizResult.metadata?.course_code || "unknown"}; set: {quizResult.metadata?.set_code || "unknown"}.</p><Link to={quizResult.exam_id ? `/faculty/examinations/${quizResult.exam_id}` : "/faculty/examinations"} target="_blank" rel="noreferrer">Configure the examination and set format</Link><select value={manualTemplate} onChange={(event) => setManualTemplate(event.target.value)}><option value="">Select a template</option>{(ocrTemplates || []).map((template) => <option key={template.id} value={template.id}>{template.label || template.id} ({template.pages} pages)</option>)}</select><button type="button" className="btn btn-outline" disabled={!manualTemplate || busy} onClick={retryQuiz}>Extract with selected template</button><button type="button" className="btn btn-outline" disabled={busy} onClick={() => { setManualTemplate(""); setError(""); setBusy(true); setProcessing({ message: "Retrying template mapping and OCR…" }); extractQuiz(processResult.sheetId, "").catch((err) => setError(err.message)).finally(() => { setProcessing(null); setBusy(false); }); }}>Retry mapping</button></div>}
                   {error && !quizResult && (exams || []).find((exam) => exam.id === examId)?.title?.toLowerCase() === "quiz" && <button type="button" className="btn btn-outline" disabled={busy} onClick={retryQuiz}>Retry quiz OCR</button>}
                   <div className="result-box">
                     <div className="title">{processedPdfName}</div>
