@@ -1014,6 +1014,7 @@ function QuizTemplateMapping({ user, item, templates, onSaved, onCancel }) {
       const courses = await api.courses();
       let course = courses.find((entry) => entry.code.toUpperCase() === normalizedCourse);
       if (!course) course = await api.createCourse(user.id, { code: normalizedCourse });
+      await api.addCourseTag(user.id, course.id);
       const exams = await api.exams();
       let exam = exams.find((entry) => entry.courseId === course.id && entry.title.toLowerCase() === "quiz" && entry.session === session && entry.semester === semester && Number(entry.quizNumber) === Number(quizNumber));
       if (!exam) exam = await api.createExam(user.id, { courseId: course.id, type: "Quiz", session, semester, quizNumber: Number(quizNumber) });
@@ -1080,6 +1081,7 @@ export function FacultyQuizMapping({ user, onLogout }) {
 
   return <AppShell role="faculty" user={user} onLogout={onLogout}>
     <div className="page-header"><div><h1>Map quiz to OCR template</h1><div className="subtitle">Sheet {sheetId}</div></div></div>
+    {item?.result?.error && <div className="hint-box"><p>{item.result.error}</p><p>Detected course: {item.result.metadata?.course_code || "unknown"}; set: {item.result.metadata?.set_code || "unknown"}. Uploaded with session {item.session}, semester {item.semester}{item.quizNumber ? `, quiz ${item.quizNumber}` : ""}. Check these details before saving.</p><p>The set must also have a saved question format before answers can be extracted.</p></div>}
     {error && <div className="error-text">{error}</div>}
     {!item ? <div className="panel pad-20"><p>Upload context is unavailable. Return to the upload page and select the booklet again.</p><Link className="btn btn-outline" to="/faculty/upload">Back to upload</Link></div> : !templates && !error ? <Loading /> : templates && <QuizTemplateMapping user={user} item={item} templates={templates} onSaved={mappingSaved} onCancel={() => returnToUpload()} />}
   </AppShell>;

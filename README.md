@@ -89,7 +89,9 @@ Changing `code/setup_ec2.sh` does not automatically update systemd units; review
 
 ## Reset local test data
 
-**Destructive:** stop the Node backend first, then run `node code/quick_sample.js` from the repository root. It clears SQLite table records and files under `code/data/generated/` and `code/data/uploaded/`, then creates `test_student_one` and `test_faculty_one`, each with a password equal to its ID. Examination format files under `code/data/examinations/` are not cleared by this script.
+On the EC2 systemd deployment, run `bash code/reset_data_ec2.sh` to completely reset application data. It asks for `RESET`, stops the running SCBE services, removes accounts, database files, examination formats, uploads and PDFs, then starts only services that were running. No accounts are created; register again afterwards. The deployment lock and last-deployed marker are retained. Stop any manually started SCBE processes first. This is irreversible; back up anything needed before running it.
+
+For local sample accounts instead, stop the Node backend first, then run `node code/quick_sample.js` from the repository root. It clears SQLite table records and files under `code/data/generated/` and `code/data/uploaded/`, then creates `test_student_one` and `test_faculty_one`, each with a password equal to its ID. Examination format files under `code/data/examinations/` are not cleared by this script.
 
 ## Prototype limitations
 

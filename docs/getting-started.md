@@ -38,6 +38,8 @@ Students see their published sheets, can open them in the viewer, and can submit
 
 ## Local reset and restarts
 
+For a complete reset on the EC2 systemd deployment, run `bash code/reset_data_ec2.sh`. After confirmation it stops running SCBE services, deletes all application data including accounts and examination formats, then restarts services that were running. It preserves only deployment bookkeeping and creates no sample accounts. Stop any manually started SCBE processes first. Back up anything needed: this cannot be undone.
+
 Stop the Node backend before running `node code/quick_sample.js` from the repository root. **This deletes local database records and generated/uploaded files.** It creates student `test_student_one` and faculty `test_faculty_one`, with each password equal to its ID. The script does not clear `code/data/examinations/`.
 
 Restart Node after changing its server code and restart CV after changing Python code or dependencies. The Vite dev server normally reloads frontend changes automatically. Restarting the CV server is also necessary if it was running in an environment that was recreated or did not have PaddleOCR installed.

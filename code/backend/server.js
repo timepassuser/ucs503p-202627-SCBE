@@ -723,8 +723,15 @@ app.post("/api/faculty/:id/courses", (req, res) => {
       return res.status(409).json({ error: "A course with that ID already exists" });
     }
 
-    db.prepare("INSERT INTO courses (id, code, title) VALUES (?, ?, ?)").run(code, code, title);
-    db.prepare("INSERT INTO faculty_course_tags (facultyId, courseId) VALUES (?, ?)").run(faculty.id, code);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT INTO courses (id, code, title) VALUES (?, ?, ?)").run(code, code, title);
+      db.prepare("INSERT OR IGNORE INTO faculty_course_tags (facultyId, courseId) VALUES (?, ?)").run(faculty.id, code);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
     res.status(201).json(db.prepare("SELECT * FROM courses WHERE id = ?").get(code));
   } catch (error) {
     handleDbError(res, error);
