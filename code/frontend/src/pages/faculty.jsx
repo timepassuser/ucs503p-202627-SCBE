@@ -123,6 +123,7 @@ export function FacultySheets({ user, onLogout }) {
   const [examTargets, setExamTargets] = useState({});
   const [quizReview, setQuizReview] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
+  const [sheetVisibility, setSheetVisibility] = useState("all");
   const [selectedSheets, setSelectedSheets] = useState([]);
   const [deletingSheets, setDeletingSheets] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -241,6 +242,16 @@ export function FacultySheets({ user, onLogout }) {
         </Link>
       </div>
 
+      <div className="field" style={{ maxWidth: 260 }}>
+        <label htmlFor="sheet-visibility">Show sheets</label>
+        <select id="sheet-visibility" value={sheetVisibility} onChange={(event) => { setSheetVisibility(event.target.value); setSelectedSheets([]); }}>
+          <option value="all">Assigned and unassigned</option>
+          <option value="assigned">Assigned only</option>
+          <option value="unassigned">Unassigned only</option>
+          <option value="none">Hide both</option>
+        </select>
+      </div>
+
       {error && <div className="error-text">{error}</div>}
       {deleteError && <div className="error-text">{deleteError}</div>}
       {deleteMessage && <div className="success-text">{deleteMessage}</div>}
@@ -248,7 +259,7 @@ export function FacultySheets({ user, onLogout }) {
       {quizReview && <section className="panel pad-20"><h3>Review quiz answers — {quizReview.sheetId}</h3>{quizReview.result.questions.length === 0 ? <p>No answers available.</p> : quizReview.result.questions.map((question) => <div className="panel-row" key={question.question_number}><strong>Question {question.question_number}{question.review_required ? " — review required" : ""}</strong>{question.crop_data_url && <img src={question.crop_data_url} alt={`Answer crop for question ${question.question_number}`} style={{ maxWidth: 180, maxHeight: 100 }} />}<span>OCR: {question.raw_ocr_text || "unrecognized"} ({question.confidence == null ? "unknown" : Math.round(question.confidence * 100) + "%"})</span><select aria-label={`Answer for question ${question.question_number}`} value={quizAnswers[question.question_number] ?? (question.review_required ? "" : question.option || "")} onChange={(event) => setQuizAnswers((current) => ({ ...current, [question.question_number]: event.target.value }))}><option value="">Choose answer</option>{["A", "B", "C", "D"].map((option) => <option key={option}>{option}</option>)}</select></div>)}<div className="row-actions"><button className="btn btn-primary" onClick={saveQuizReview}>Save review</button><button className="btn btn-outline" onClick={() => setQuizReview(null)}>Close</button></div></section>}
       {unassignedError && <div className="error-text">{unassignedError}</div>}
       {!data && !error && <Loading />}
-      {unassigned && (
+      {sheetVisibility !== "assigned" && sheetVisibility !== "none" && unassigned && (
         <>
           <h3 className="section-title">Unassigned sheets</h3>
           {unassigned.length === 0 ? (
@@ -322,9 +333,9 @@ export function FacultySheets({ user, onLogout }) {
           )}
         </>
       )}
-      {data && data.length > 0 && <h3 className="section-title">Assigned answer sheets</h3>}
-      {data && data.length === 0 && <EmptyState>No sheets yet.</EmptyState>}
-      {data && data.length > 0 && (
+      {sheetVisibility !== "unassigned" && sheetVisibility !== "none" && data && data.length > 0 && <h3 className="section-title">Assigned answer sheets</h3>}
+      {sheetVisibility !== "unassigned" && sheetVisibility !== "none" && data && data.length === 0 && <EmptyState>No sheets yet.</EmptyState>}
+      {sheetVisibility !== "unassigned" && sheetVisibility !== "none" && data && data.length > 0 && (
         <div className="panel">
           <div className="panel-row"><label><input type="checkbox" checked={data.every((sheet) => selectedSheets.includes(sheet.id))} onChange={(event) => selectSection(data, event.target.checked)} disabled={deletingSheets} /> Select all assigned</label></div>
           {data.map((sheet) => (

@@ -8,13 +8,16 @@
   },
   "default_mappings": [
     { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "XBCF19BE9", "template": "original_sheet" },
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "X83148FD7", "template": "original_sheet" },
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "X9861268B", "template": "original_sheet" },
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "XD94BF975", "template": "original_sheet" },
     { "course_code": "UCS321", "session": "2026-27", "semester": "ODD", "exam_type": "Quiz", "set_code": "B", "template": "template2_set_b" },
     { "course_code": "UCS321", "session": "2026-27", "semester": "ODD", "exam_type": "Quiz", "set_code": "A", "template": "template2_set_a" }
   ],
   "templates": [
     {
       "id": "original_sheet",
-      "label": "UCS856 — Set XBCF19BE9 — Quiz number unspecified — ODD 2025–26 — Single-page template (v1)",
+      "label": "UCS856 — Sets X83148FD7, X9861268B, XBCF19BE9, XD94BF975 — Quiz number unspecified — ODD 2025–26 — Single-page template (v1)",
       "script": "templates/quiz_mcq_table_single_page_v1.py",
       "pages": 1,
       "source_baseline": "scbe_extraction_pipeline.py"

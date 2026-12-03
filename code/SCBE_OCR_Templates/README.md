@@ -15,7 +15,7 @@ The manifest is the CV service's template registry. Each template has a unique,
 stable lowercase ID (`[a-z][a-z0-9_]*`), a descriptive display label, a
 versioned script path and a page count. IDs
 identify processing layouts, not courses or examinations; examination set
-codes map to these IDs in the version-controlled `manifest.json` separately. Only a server maintainer can change these mappings; application data resets do not remove them. The UCS856/XBCF19BE9 mapping applies to ODD 2025–26, and UCS321 sets A and B apply to ODD 2026–27; none specifies a quiz number. An examination and its question format must still be configured after a reset. The existing IDs `original_sheet`,
+codes map to these IDs in the version-controlled `manifest.json` separately. Only a server maintainer can change these mappings; application data resets do not remove them. UCS856 sets X83148FD7, X9861268B, XBCF19BE9, and XD94BF975 use the same single-page template for ODD 2025–26, and UCS321 sets A and B apply to ODD 2026–27; none specifies a quiz number. An examination and its question format must still be configured after a reset. The existing IDs `original_sheet`,
 `template2_set_a`, and `template2_set_b` are retained for compatibility with
 saved mappings; faculty see their descriptive labels instead. Keep existing IDs unchanged because saved
 examination mappings reference them. For new layouts use a descriptive ID such
