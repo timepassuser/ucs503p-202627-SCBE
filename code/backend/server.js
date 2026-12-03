@@ -452,12 +452,28 @@ function defaultExaminationFormat(examId) {
   return { schemaVersion: 1, examId, sets: [] };
 }
 
+function registeredTemplate(exam, setCode) {
+  if (!exam || !setCode) return "";
+  const courseCode = courseOfExam(exam.id)?.code?.toUpperCase();
+  const manifest = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8"));
+  const matches = (manifest.default_mappings || []).filter((entry) =>
+    entry.course_code?.toUpperCase() === courseCode &&
+    entry.set_code?.toUpperCase() === String(setCode).trim().toUpperCase() &&
+    entry.session === exam.session && entry.semester === exam.semester &&
+    entry.exam_type?.toLowerCase() === exam.title?.toLowerCase() &&
+    (!entry.quiz_number || String(entry.quiz_number) === String(exam.quizNumber))
+  );
+  if (matches.length > 1) throw new Error("Multiple registered OCR mappings match this examination and set");
+  return matches[0]?.template || "";
+}
+
 function readExaminationFormat(examId) {
   const formatPath = examinationFormatPath(examId);
   if (!fs.existsSync(formatPath)) return defaultExaminationFormat(examId);
   try {
     const data = JSON.parse(fs.readFileSync(formatPath, "utf8"));
-    return { ...defaultExaminationFormat(examId), ...data, examId, sets: Array.isArray(data.sets) ? data.sets : [] };
+    const exam = db.prepare("SELECT * FROM exams WHERE id = ?").get(examId);
+    return { ...defaultExaminationFormat(examId), ...data, examId, sets: Array.isArray(data.sets) ? data.sets.map((set) => ({ ...set, ocrTemplate: registeredTemplate(exam, set.ocrSetCode) })) : [] };
   } catch {
     return defaultExaminationFormat(examId);
   }
@@ -496,14 +512,11 @@ function validateExaminationFormat(examId, format) {
     }
     setIds.add(set.id);
     const setCode = String(set.ocrSetCode || "").trim().toUpperCase();
-    const template = set.ocrTemplate || "";
     if (setCode && !/^[A-Z0-9]{1,20}$/.test(setCode)) throw new Error("OCR set code must contain 1–20 letters or digits");
     if (setCode && setCodes.has(setCode)) throw new Error(`OCR set code ${setCode} is already used`);
     if (setCode) setCodes.add(setCode);
-    if (template && !JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).templates.some((entry) => entry.id === template)) throw new Error("Unknown OCR template");
-    if (Boolean(setCode) !== Boolean(template)) throw new Error("Both OCR set code and template are required for a mapping");
     set.ocrSetCode = setCode;
-    set.ocrTemplate = template;
+    set.ocrTemplate = registeredTemplate(db.prepare("SELECT * FROM exams WHERE id = ?").get(examId), setCode);
     for (const question of set.questions) {
       if (question.type === "hybrid") question.type = "multipart";
       if ((question.subparts || []).length > 1) question.type = "multipart";
@@ -688,7 +701,7 @@ app.get("/api/exams", (_req, res) => {
 app.get("/api/ocr-templates", (_req, res) => {
   try {
     const manifest = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8"));
-    res.json(manifest.templates.map(({ id, label, pages }) => ({ id, label: label || id, pages })));
+    res.json(manifest.templates.map(({ id, label, pages }) => ({ id, label: label || id, pages, mappings: (manifest.default_mappings || []).filter((entry) => entry.template === id) })));
   } catch (error) { handleDbError(res, error); }
 });
 
@@ -1165,7 +1178,7 @@ app.post("/api/faculty/:id/sheets/:sheetId/quiz-extract", mixedUpload.fields([{ 
     const mappings = exams.flatMap((exam) => readExaminationFormat(exam.id).sets.filter((set) => set.ocrSetCode && set.ocrTemplate).map((set) => ({ course_code: courseOfExam(exam.id)?.code, set_code: set.ocrSetCode, template: set.ocrTemplate, exam_id: exam.id, set_id: set.id, questions: set.questions, quiz_number: exam.quizNumber })));
     const defaults = JSON.parse(fs.readFileSync(OCR_TEMPLATE_MANIFEST, "utf8")).default_mappings || [];
     mappings.push(...defaults.filter((mapping) => {
-      if (mapping.session !== session || mapping.semester !== semester || mapping.exam_type.toLowerCase() !== "quiz" || (quizNumber && mapping.quiz_number && String(mapping.quiz_number) !== quizNumber)) return false;
+      if (mapping.session !== session || mapping.semester !== semester || mapping.exam_type.toLowerCase() !== "quiz" || (mapping.quiz_number && String(mapping.quiz_number) !== quizNumber)) return false;
       return !mapping.set_code || !mappings.some((existing) => String(existing.course_code || "").toUpperCase() === String(mapping.course_code || "").toUpperCase() && String(existing.set_code || "").toUpperCase() === String(mapping.set_code).toUpperCase());
     }));
     const form = new FormData();

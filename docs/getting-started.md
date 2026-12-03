@@ -26,7 +26,7 @@ Open `http://localhost:5173`. CV normally listens on port 5000 and Node on port 
 ## Faculty workflow
 
 1. Register a faculty account. Add courses and tag relevant ones, then create examinations and their sets and question formats.
-2. For quizzes, configure the OCR set code, template, and question format on the examination page. The supplied **MCQ Table — Single Page (v1)** fallback (internal ID `original_sheet`) applies to UCS856, 2025–26, ODD, but answer extraction still requires a matching examination and set with saved questions.
+2. For quizzes, configure the printed set code and question format on the examination page. The server registry maps UCS856, set XBCF19BE9, 2025–26, ODD to the single-page template (internal ID `original_sheet`); its quiz number is unspecified. Answer extraction still requires a matching examination and set with saved questions. Template mappings are maintained in the server code and survive data resets.
 3. In **Upload / Process**, select session and semester. Use **Exam video** for a long booklet, or **Quiz images** for supported quiz sheets. The course is detected from the quiz image; provide a quiz number when needed to disambiguate.
 4. One-page quizzes can be uploaded as a batch. For two-page layouts, upload exactly one front/back pair in order. A batch stops if recognition or template matching fails or a later sheet differs from the first course or template.
 5. Review flagged answers and assign unmatched students on the review page. Matching a student requires a detected course, roll-number confidence of at least 0.85, and a student ID matching the detected roll number.
