@@ -7,7 +7,9 @@
     "easyocr": false
   },
   "default_mappings": [
-    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "XBCF19BE9", "template": "original_sheet" }
+    { "course_code": "UCS856", "session": "2025-26", "semester": "ODD", "exam_type": "Quiz", "set_code": "XBCF19BE9", "template": "original_sheet" },
+    { "course_code": "UCS321", "session": "2026-27", "semester": "ODD", "exam_type": "Quiz", "set_code": "B", "template": "template2_set_b" },
+    { "course_code": "UCS321", "session": "2026-27", "semester": "ODD", "exam_type": "Quiz", "set_code": "A", "template": "template2_set_a" }
   ],
   "templates": [
     {
@@ -19,14 +21,14 @@
     },
     {
       "id": "template2_set_a",
-      "label": "MCQ Answer Boxes — Two Pages, Set A (v1)",
+      "label": "UCS321 — Set A — Quiz number unspecified — ODD 2026–27 — Two-page template (v1)",
       "script": "templates/quiz_mcq_boxes_two_page_set_a_v1.py",
       "pages": 2,
       "source_baseline": "template2_set_a_extraction_v1.py"
     },
     {
       "id": "template2_set_b",
-      "label": "MCQ Answer Boxes — Two Pages, Set B (v1)",
+      "label": "UCS321 — Set B — Quiz number unspecified — ODD 2026–27 — Two-page template (v1)",
       "script": "templates/quiz_mcq_boxes_two_page_set_b_v1.py",
       "pages": 2,
       "source_baseline": "template2_set_b_extraction_v2.py"
