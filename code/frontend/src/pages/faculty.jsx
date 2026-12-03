@@ -1104,7 +1104,7 @@ export function FacultyUpload({ user, onLogout }) {
   const [mode, setMode] = useState(() => location.state?.batchResults?.length ? "images" : "video");
   const [videoFile, setVideoFile] = useState(null);
   const [imageFiles, setImageFiles] = useState([]);
-  const [pagesPerBooklet, setPagesPerBooklet] = useState(1);
+  const [pagesPerBooklet, setPagesPerBooklet] = useState("");
   const [batchResults, setBatchResults] = useState(() => location.state?.batchResults || []);
   const [batchTemplate, setBatchTemplate] = useState("");
   const [modifyPdfFile, setModifyPdfFile] = useState(null);
@@ -1147,6 +1147,7 @@ export function FacultyUpload({ user, onLogout }) {
       setManualTemplate("");
       if (mode === "images") {
         if (!imageFiles.length) throw new Error("Choose images first.");
+        if (![1, 2].includes(pagesPerBooklet)) throw new Error("Choose whether each booklet has one page or two pages.");
         if (pagesPerBooklet === 2 && imageFiles.length !== 2) throw new Error("Two-page templates require exactly two images: one front and one back.");
         if (imageFiles.length % pagesPerBooklet !== 0) throw new Error("The image count must be a multiple of the pages per booklet.");
         const results = [];
@@ -1344,7 +1345,9 @@ export function FacultyUpload({ user, onLogout }) {
                     multiple
                     onChange={(event) => setImageFiles(Array.from(event.target.files || []))}
                   />
-                  <div className="field"><label htmlFor="pages-per-booklet">Pages per booklet</label><select id="pages-per-booklet" value={pagesPerBooklet} onChange={(event) => setPagesPerBooklet(Number(event.target.value))}><option value={1}>1 page</option><option value={2}>2 pages (front, then back)</option></select></div>
+                  <div className="field"><label htmlFor="pages-per-booklet">Pages per booklet</label><select id="pages-per-booklet" value={pagesPerBooklet} onChange={(event) => setPagesPerBooklet(event.target.value ? Number(event.target.value) : "")} required><option value="">Select pages per booklet…</option><option value={1}>1 page per student (batch)</option><option value={2}>2 pages for one student (front, then back)</option></select></div>
+                  {imageFiles.length > 0 && pagesPerBooklet === 1 && <div className="hint-box">{imageFiles.length} image(s) will be processed as {imageFiles.length} separate one-page booklet(s). For a front and back, choose 2 pages per booklet instead.</div>}
+                  {imageFiles.length > 0 && pagesPerBooklet === 2 && <div className="hint-box">The two selected images will be processed together as one booklet, in the order selected: front, then back. Selected: {imageFiles.map((file) => file.name).join(", ")}.</div>}
                 </div>
               )}
 

@@ -128,6 +128,10 @@ def extract_quiz():
                 return jsonify({"error": "Unknown template"}), 400
             if selected and match and selected != match.get("template"):
                 return jsonify({"status": "template_required", "metadata": metadata, "error": "The selected template does not match the permanent registry. Check the examination details or ask a server maintainer to update the registry."}), 200
+            script, count = OCR_TEMPLATES[selected]
+            if len(pages) != count:
+                hint = " Re-upload the front and back together and select 2 pages per booklet." if count == 2 else " Select 1 page per booklet for this template."
+                return jsonify({"error": f"This template requires {count} page(s) per booklet, but received {len(pages)}.{hint}", "metadata": metadata, "required_pages": count, "received_pages": len(pages)}), 400
             if not set_code or not match or not match.get("exam_id") or not match.get("set_id") or str(match.get("set_code") or "").upper() != set_code:
                 return jsonify({"status": "format_required", "metadata": metadata, "exam_id": match.get("exam_id") if match else None, "error": "The permanent template is registered, but a matching quiz examination and saved set format are required before extracting answers. Configure the examination and questions first."}), 200
             questions_format = match.get("questions")
@@ -135,9 +139,6 @@ def extract_quiz():
                 return jsonify({"status": "format_required", "metadata": metadata, "exam_id": match["exam_id"], "set_id": match["set_id"], "error": "This quiz set has no saved question format. Add questions to the set and save its format before extracting answers."}), 200
             if expected_template and selected != expected_template:
                 return jsonify({"status": "template_required", "metadata": metadata, "error": "The detected template differs from the first booklet in this batch."}), 200
-            script, count = OCR_TEMPLATES[selected]
-            if len(pages) != count:
-                return jsonify({"error": f"Template {selected} requires {count} page(s); received {len(pages)}", "metadata": metadata}), 400
             output = work / "output"
             run = subprocess.run([sys.executable, str(OCR_TEMPLATE_DIR / script), *map(str, pages), "--output-dir", str(output)], capture_output=True, text=True, timeout=600)
             if run.returncode:
